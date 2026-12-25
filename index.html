@@ -10,16 +10,30 @@ main{max-width:420px;margin:auto}h1{color:#0b4f52;text-align:center}
 input,button{box-sizing:border-box;width:100%;padding:14px;margin:6px 0;font-size:17px;border-radius:10px;border:1px solid #9aa}
 button{background:#0b4f52;color:#fff;border:0}.link{background:none;color:#0b4f52;text-decoration:underline}
 .row{background:#fff;border-radius:10px;padding:10px 14px;margin:8px 0}[hidden]{display:none!important}
+body{min-height:100vh;background:linear-gradient(#bfe3e5,#f4fbfa 30%,#fdf6e4 60%,#cfe8e4) fixed}
+img.logo{display:block;margin:auto;width:112px;border-radius:24px;box-shadow:0 8px 20px #0003}
+#form input{border-radius:18px;padding:18px;background:#fff;border:1px solid #77727a;box-shadow:0 6px 14px #0002}
+#go{border-radius:30px;border:2px solid #e8c266;background:linear-gradient(#4fb3ae,#11757b 50%,#06454d);font-weight:700;box-shadow:0 6px 14px #0003}
+.link{font-weight:700}#more{text-align:center;color:#0b3f48}#more h2{margin:28px 0 4px}#more p{margin:8px}
+#welcome{position:fixed;inset:0;z-index:5;background:linear-gradient(#0e7a78,#04252c);color:#fff;display:flex;flex-direction:column;text-align:center;padding:calc(16px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box}
+#welcome button{border-radius:30px;background:#e8b844;color:#04252c;font-weight:700}
+#welcome #skip{background:none;color:#fff;width:auto;align-self:flex-end}
+#slide{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:auto}
+#slide h2{color:#e8b844;font-size:28px}#pic{width:180px;height:180px;display:flex;align-items:center;justify-content:center;font-size:80px;border-radius:50%;border:3px solid #e8b844;background:#fff3}
+#pic img{width:180px;border-radius:24px}#dots{letter-spacing:6px;color:#fff6;margin-bottom:12px}#dots b{color:#e8b844}
 </style>
-<main><img src="icon-180.png" width="90" alt="" style="display:block;margin:auto;border-radius:20px"><h1>SACCO</h1>
+<div id="welcome" hidden><button id="skip">Skip</button><div id="slide"></div><div id="dots"></div><button id="next">Next</button></div>
+<main><img class="logo" src="logo.svg" alt="SACCO">
 <p id="hint" class="row" hidden>To install on iPhone: open this page in Safari, tap Share, then <b>Add to Home Screen</b>. Open it from the new icon <b>before</b> entering any code.</p>
 <div id="form">
 <input id="acc" placeholder="Account ID" autocapitalize="characters" autocomplete="off">
 <input id="code" placeholder="Code from your group" autocomplete="off" hidden>
 <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
-<button id="go">Sign in</button>
-<button id="mode" class="link">I have a code (first time or new phone)</button></div>
-<p id="msg" role="status"></p><div id="home" hidden></div></main>
+<button id="show" class="link">Show PIN</button>
+<button id="go">Continue →</button>
+<button id="mode" class="link">First time or new phone</button></div>
+<p id="msg" role="status"></p><div id="home" hidden></div>
+<div id="more"><h2>Grow with your group</h2><p>Save • Grow • Prosper</p><p>✓ Every payment gets a receipt</p><p>👤 Run by your group’s own rules</p><p>🔒 Your PIN, your approved phone</p></div></main>
 <script>
 const URL_="https://nthrcxbuqrylvyeuawrq.supabase.co",KEY="sb_publishable_oB7qWwjeE6Nwab4064tTqA_jm750cZ7";
 const $=id=>document.getElementById(id);let code=false;
@@ -28,7 +42,7 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 function device(){let d=localStorage.getItem('device');if(!d){d=crypto.randomUUID()+crypto.randomUUID();localStorage.setItem('device',d)}return d}
 async function post(path,body,token){const r=await fetch(URL_+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json',Authorization:'Bearer '+(token||KEY)},body:JSON.stringify(body)});return r.json()}
 const WHY={needs_activation:'This phone is not approved yet. Ask your group for a new-phone code.',invalid:'Wrong Account ID or PIN.',locked:'Locked after wrong tries. Try again later.',pending_approval:'Waiting for approval.',group_inactive:'Your group is not active.',invalid_code:'That code is wrong or expired.',pin_not_acceptable:'Choose a stronger PIN.'};
-$('mode').onclick=()=>{code=!code;$('code').hidden=!code;$('go').textContent=code?'Activate':'Sign in';$('pin').placeholder=code?'Choose a PIN':'PIN';$('mode').textContent=code?'Back to sign in':'I have a code (first time or new phone)';$('msg').textContent=''};
+$('mode').onclick=()=>{code=!code;$('code').hidden=!code;$('go').textContent=code?'Activate →':'Continue →';$('pin').placeholder=code?'Choose a PIN':'PIN';$('mode').textContent=code?'I already have a PIN':'First time or new phone';$('msg').textContent=''};
 $('go').onclick=async()=>{
  const account_id=$('acc').value.trim().toUpperCase(),pin=$('pin').value;
  if(!account_id||!pin||(code&&!$('code').value.trim())){$('msg').textContent='Fill in all boxes.';return}
@@ -44,9 +58,15 @@ function row(t){const p=document.createElement('div');p.className='row';p.textCo
 async function show(token,tenant){
  const d=await post('/rest/v1/rpc/my_data',{p_tenant:tenant},token);
  if(!d||!d.membership)throw 0;
- $('form').hidden=true;$('hint').hidden=true;$('msg').textContent='';$('home').hidden=false;$('home').textContent='';
+ $('form').hidden=true;$('more').hidden=true;$('hint').hidden=true;$('msg').textContent='';$('home').hidden=false;$('home').textContent='';
  row((d.membership.full_name||d.membership.account_id)+' · '+d.membership.account_id);
  if(!d.money.length)row('No money records yet.');
  for(const m of d.money.slice().reverse())row(`${new Date(m.at).toLocaleDateString('en-GB')} · ${m.type.replaceAll('_',' ')} · ${m.direction} · UGX ${Number(m.amount).toLocaleString('en-UG')} · receipt ${m.receipt??'-'}`);
  const b=document.createElement('button');b.textContent='Sign out';b.onclick=()=>location.reload();$('home').append(b)}
+const SLIDES=[["", "Grow together", ["Small savings, made regularly, can grow into something that matters.", "Every strong future starts with one deliberate step.", "What a group builds patiently, one person rarely builds alone."]], ["🧾", "Every payment has a receipt", ["Each saving recorded here gets a receipt number you can check.", "Clear records protect both your money and your friendships.", "See when a payment was made and who recorded it."]], ["👁️", "Your savings, in your sight", ["Check your own balance on your own phone, when you need it.", "Knowing where you stand is the start of planning well.", "Hide your figures with one tap when others are near."]], ["🤝", "Responsibility is shared", ["The chairperson does not record money. The treasurer does.", "Your group agrees its own rules and who approves what.", "Trust grows where duties are clear."]], ["🔐", "Your account is yours", ["Your PIN and your approved phone protect your sign-in.", "Never share your PIN, not even with an official.", "A new phone needs approval before it can open your account."]], ["🎯", "Save with a purpose", ["School fees, a business, a home: name your goal and work towards it.", "Money saved with a purpose is harder to waste.", "Discipline today gives you choices tomorrow."]]];
+let page=0,visit=+(localStorage.getItem('visit')||0);localStorage.setItem('visit',(visit+1)%3000);
+function draw(){const[p,t,l]=SLIDES[page];$('slide').innerHTML=`${p?`<div id="pic">${p}</div>`:'<div id="pic" style="border:0;background:none"><img src="logo.svg" alt=""></div>'}<h2>${t}</h2><p>${l[(visit+page)%l.length]}</p>`;
+$('dots').innerHTML=SLIDES.map((_,i)=>i===page?'<b>●</b>':'●').join('');$('next').textContent=page===SLIDES.length-1?'Get started':'Next'}
+const done=()=>$('welcome').hidden=true;$('skip').onclick=done;$('next').onclick=()=>{if(page===SLIDES.length-1)done();else{page++;draw()}};draw();$('welcome').hidden=false;
+$('show').onclick=()=>{const s=$('pin').type==='password';$('pin').type=s?'text':'password';$('show').textContent=s?'Hide PIN':'Show PIN'};
 </script></html>
