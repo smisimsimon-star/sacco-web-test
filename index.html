@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SACCO</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="SACCO">
+<meta name="theme-color" content="#0b4f52">
+<style>
+body{font:17px system-ui,sans-serif;margin:0;padding:calc(16px + env(safe-area-inset-top)) 16px 32px;background:#f6f4ee;color:#14282a}
+main{max-width:420px;margin:auto}h1{color:#0b4f52;text-align:center}
+input,button{box-sizing:border-box;width:100%;padding:14px;margin:6px 0;font-size:17px;border-radius:10px;border:1px solid #9aa}
+button{background:#0b4f52;color:#fff;border:0}.link{background:none;color:#0b4f52;text-decoration:underline}
+.row{background:#fff;border-radius:10px;padding:10px 14px;margin:8px 0}[hidden]{display:none!important}
+</style>
+<main><img src="icon-180.png" width="90" alt="" style="display:block;margin:auto;border-radius:20px"><h1>SACCO</h1>
+<p id="hint" class="row" hidden>To install on iPhone: open this page in Safari, tap Share, then <b>Add to Home Screen</b>. Open it from the new icon <b>before</b> entering any code.</p>
+<div id="form">
+<input id="acc" placeholder="Account ID" autocapitalize="characters" autocomplete="off">
+<input id="code" placeholder="Code from your group" autocomplete="off" hidden>
+<input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+<button id="go">Sign in</button>
+<button id="mode" class="link">I have a code (first time or new phone)</button></div>
+<p id="msg" role="status"></p><div id="home" hidden></div></main>
+<script>
+const URL_="https://nthrcxbuqrylvyeuawrq.supabase.co",KEY="sb_publishable_oB7qWwjeE6Nwab4064tTqA_jm750cZ7";
+const $=id=>document.getElementById(id);let code=false;
+if(!(navigator.standalone||matchMedia('(display-mode: standalone)').matches))$('hint').hidden=false;
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+function device(){let d=localStorage.getItem('device');if(!d){d=crypto.randomUUID()+crypto.randomUUID();localStorage.setItem('device',d)}return d}
+async function post(path,body,token){const r=await fetch(URL_+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json',Authorization:'Bearer '+(token||KEY)},body:JSON.stringify(body)});return r.json()}
+const WHY={needs_activation:'This phone is not approved yet. Ask your group for a new-phone code.',invalid:'Wrong Account ID or PIN.',locked:'Locked after wrong tries. Try again later.',pending_approval:'Waiting for approval.',group_inactive:'Your group is not active.',invalid_code:'That code is wrong or expired.',pin_not_acceptable:'Choose a stronger PIN.'};
+$('mode').onclick=()=>{code=!code;$('code').hidden=!code;$('go').textContent=code?'Activate':'Sign in';$('pin').placeholder=code?'Choose a PIN':'PIN';$('mode').textContent=code?'Back to sign in':'I have a code (first time or new phone)';$('msg').textContent=''};
+$('go').onclick=async()=>{
+ const account_id=$('acc').value.trim().toUpperCase(),pin=$('pin').value;
+ if(!account_id||!pin||(code&&!$('code').value.trim())){$('msg').textContent='Fill in all boxes.';return}
+ $('go').disabled=true;$('msg').textContent='Please wait…';
+ try{
+  const r=await post('/functions/v1/auth',{action:code?'activate':'login',account_id,pin,device_hash:device(),code:$('code').value.trim(),label:'Web'});
+  if(r.pending)$('msg').textContent=WHY.pending_approval;
+  else if(!r.ok)$('msg').textContent=WHY[r.reason||r.error]||'Could not sign in.';
+  else await show(r.session.access_token,r.tenant_id||r.profile.tenant_id);
+ }catch(e){$('msg').textContent='No connection or server problem. Try again.'}
+ $('go').disabled=false;$('pin').value=''};
+function row(t){const p=document.createElement('div');p.className='row';p.textContent=t;$('home').append(p)}
+async function show(token,tenant){
+ const d=await post('/rest/v1/rpc/my_data',{p_tenant:tenant},token);
+ if(!d||!d.membership)throw 0;
+ $('form').hidden=true;$('hint').hidden=true;$('msg').textContent='';$('home').hidden=false;$('home').textContent='';
+ row((d.membership.full_name||d.membership.account_id)+' · '+d.membership.account_id);
+ if(!d.money.length)row('No money records yet.');
+ for(const m of d.money.slice().reverse())row(`${new Date(m.at).toLocaleDateString('en-GB')} · ${m.type.replaceAll('_',' ')} · ${m.direction} · UGX ${Number(m.amount).toLocaleString('en-UG')} · receipt ${m.receipt??'-'}`);
+ const b=document.createElement('button');b.textContent='Sign out';b.onclick=()=>location.reload();$('home').append(b)}
+</script></html>
