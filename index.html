@@ -25,6 +25,8 @@ h2{text-align:center;color:#0b4f52}.grid{display:grid;grid-template-columns:repe
 .tile{background:none;color:#0b3f48;border:0;padding:8px 2px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .tile span{width:58px;height:58px;border-radius:18px;border:1.5px solid #e8b844;background:linear-gradient(#11958e,#052e36);display:flex;align-items:center;justify-content:center;font-size:30px}.tile.soon{opacity:.45}
 #msg{position:sticky;bottom:8px;text-align:center}#msg:not(:empty){background:#fff;border-radius:10px;padding:8px}
+select{width:100%;padding:14px;margin:6px 0;font-size:17px;border-radius:10px}#home input{box-sizing:border-box;width:100%;padding:14px;margin:6px 0;font-size:17px;border-radius:10px;border:1px solid #9aa}
+.card{background:#fff;border-radius:14px;padding:12px;margin:8px 0}.card input{background:#fff}summary{font-weight:700}.note{white-space:pre-wrap;user-select:text;border:2px solid #e8b844}
 </style>
 <div id="welcome" hidden><button id="skip">Skip</button><div id="slide"></div><div id="dots"></div><button id="next">Next</button></div>
 <main><img class="logo" src="logo.svg" alt="SACCO">
@@ -58,7 +60,7 @@ $('go').onclick=async()=>{
   else await show(r.session.access_token,r.tenant_id||r.profile.tenant_id);
  }catch(e){$('msg').textContent='No connection or server problem. Try again.'}
  $('go').disabled=false;$('pin').value=''};
-let S,A,M,CAN=false,HIDE=false;
+let S,A,M,CAN=false,HIDE=false,row_;
 async function api(path,opt={}){const r=await fetch(URL_+'/rest/v1/'+path,{...opt,headers:{apikey:KEY,Authorization:'Bearer '+S.token,'Content-Type':'application/json'}});if(!r.ok)throw 0;return r.json()}
 const rpc=n=>api('rpc/'+n,{method:'POST',body:JSON.stringify({p_tenant:S.tenant})});
 function access(role,perms,law){const has=p=>perms.includes(p);
@@ -67,6 +69,48 @@ function access(role,perms,law){const has=p=>perms.includes(p);
  const allows=(go,l)=>go==='members'?has('members.read_all')||has('members.register'):go==='archive'?has('members.manage')||has('audit.read'):go==='s:period'?rule('savings')||listed('savings','closer_roles'):go==='a:schedule_meeting'||l==='Attendance'?listed('meetings','recorder_roles','chief_admin','secretary'):go==='s:picture'?listed('image','uploader_roles','chief_admin'):go==='s:waiting'?role!=='member':['s:offices','s:ready','s:controls','s:amendment'].includes(go)?has('settings.manage'):go==='s:seats'||go==='s:roleaccept'?rule('checks'):go==='s:officemethod'?rule('leadership'):['s:details','s:pin','s:notify'].includes(go)?true:go.startsWith('s:')?rule(go.slice(2)):l==='Phone codes'||l==='Leaving members'?has('members.manage'):['Projects','Shares','Outside borrowing','Subscriptions','Close group'].includes(l)?has('settings.manage'):true;
  return{official:role!=='member',allows}}
 const T=s=>s.split(',').map(x=>x.split('|'));
+const F=T('address|Address,date_of_birth|Date of birth (1990-05-31),occupation|Occupation,phones|Other phone,nin|National ID number,next_of_kin_name|Next of kin,next_of_kin_phone|Next of kin phone');
+async function send(path,body,extra){const r=await fetch(URL_+'/rest/v1/'+path,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+S.token,'Content-Type':'application/json',...extra},body:JSON.stringify(body)});
+ const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(e){}if(!r.ok){const e=new Error(j?.message||'Not accepted.');e.said=true;throw e}return j}
+const call=(n,b)=>send('rpc/'+n,b);
+function input(label,value,onput){const i=el('input');i.placeholder=label;i.value=value||'';i.oninput=()=>onput(i.value);box().append(i)}
+function detailInputs(v,need){row('* means your group requires it');for(const[k,l]of F)input(need.includes(k)?l+' *':l,v[k],x=>v[k]=x)}
+async function saveDetails(id,main,v,need){const d={};for(const[k]of F)if(k!=='phones'&&v[k]?.trim())d[k]=v[k].trim();
+ const other=(v.phones||'').trim();if(other||need.includes('phones'))d.phones=[...new Set([main,other].filter(Boolean))];
+ if(Object.keys(d).length)await call('set_applicant_details',{p_membership:id,p_details:d})}
+let BUSY=false;
+async function members(note=''){
+ clear();box().append(el('h2','','Members'));row('Loading…');
+ let ms,roles,set;try{[ms,roles,set]=await Promise.all([api(`memberships?select=id,user_id,full_name,account_id,role_id,status,pending_role_id&tenant_id=eq.${S.tenant}&order=member_no`),api(`roles?select=id,key,name,permissions&tenant_id=eq.${S.tenant}`),api(`group_settings?select=bylaws&tenant_id=eq.${S.tenant}`)])}catch(e){clear();row('Could not load members. Check your internet.');btn('Back',start,'link');return}
+ const law=set[0]?.bylaws||{},me=ms.find(m=>m.user_id===S.uid),mine=roles.find(r=>r.id===me.role_id),p=mine.permissions;
+ const canReg=p.includes('members.register'),canRole=p.includes('roles.manage'),canPin=p.includes('recovery.approve'),canPhone=p.includes('members.manage');
+ const helps=(law.checks?.chair_recovery_roles||['treasurer','secretary','monitor']).includes(mine.key),need=law.membership?.required_fields||[];
+ clear();box().append(el('h2','','Members'));
+ if(note){const n=el('div','row note',note);box().append(n);if(note.includes('Code: '))btn('Copy both',()=>navigator.clipboard.writeText(note.split('two:\n')[1]),'link')}
+ const run=async work=>{if(BUSY)return;BUSY=true;$('msg').textContent='Please wait…';let out;try{out=await work()}catch(e){out=e.said?e.message:'No answer. Check the list before trying again.'}BUSY=false;members(out)};
+ const code=async(m,purpose)=>`Give ${m.full_name} these two:\nAccount ID: ${m.account_id}\nCode: ${await call('issue_member_code',{p_membership:m.id,p_purpose:purpose})}`;
+ if(canReg){box().append(el('h3','','Register a member'));let name='',phone='',role=roles.find(r=>r.key==='member')?.id;const v={};
+  input('Full name','',x=>name=x);input('Phone','',x=>phone=x);detailInputs(v,need);
+  if(canRole){const s=el('select');for(const r of roles){const o=el('option','',r.name);o.value=r.id;s.append(o)}s.value=role;s.onchange=()=>role=s.value;box().append(s)}
+  btn('Register',()=>{const n=name.trim(),ph=phone.trim();if(!n||!ph){$('msg').textContent='Type the full name and phone.';return}run(async()=>{const id=crypto.randomUUID();
+   await send('memberships',{id,tenant_id:S.tenant,full_name:n,phone:ph,role_id:role,status:'invited',created_by:me.id},{Prefer:'return=minimal'});
+   try{await saveDetails(id,ph,v,need)}catch(e){return `${n} is registered, but the details were not saved: ${e.message}. Tap Add details under the name.`}
+   return `${n} registered. Tap Get code below.`})})}
+ for(const m of ms){if(m.status==='exited')continue;const r=roles.find(x=>x.id===m.role_id),card=el('details','card'),sum=el('summary','',`${m.full_name} · ${r?.name||''} · ${m.status}`);card.append(sum);box().append(card);
+  const add=(t,f)=>{const b=el('button','',t);b.onclick=f;card.append(b)};row_=t=>card.append(el('p','',t));row_('Account ID: '+m.account_id);
+  if(m.pending_role_id){row_(`Offered ${roles.find(x=>x.id===m.pending_role_id)?.name||'a new role'}. Waiting for them to accept.`);if(canRole)add('Cancel offer',()=>run(async()=>{await call('cancel_role_offer',{p_membership:m.id});return'Offer cancelled.'}))}
+  if(canReg&&m.status==='invited')add('Get code',()=>run(()=>code(m,'member')));
+  if(canReg&&['invited','submitted'].includes(m.status))add('Add details',()=>{clear();box().append(el('h2','','Details: '+m.full_name));const v={};detailInputs(v,need);
+   btn('Save details',()=>run(async()=>{const x=await api('memberships?select=phone&id=eq.'+m.id);await saveDetails(m.id,x[0]?.phone,v,need);return'Details saved.'}));btn('Back',()=>members(),'link')});
+  const other=m.id!==me.id;
+  if(canRole&&other&&['active','invited'].includes(m.status)){row_('Change role:');for(const x of roles)if(x.id!==m.role_id)add(x.name,()=>{if(confirm(`Make ${m.full_name} ${x.name}?`))run(async()=>{await call('assign_role',{p_membership:m.id,p_role:x.id});const now=await api('memberships?select=pending_role_id&id=eq.'+m.id);return now[0].pending_role_id?'Offer sent. The role changes when the member accepts.':'Role changed.'})})}
+  const reasoned=(label,fn,args,done)=>{let why='';const i=el('input');i.placeholder='Reason to '+label.toLowerCase();i.oninput=()=>why=i.value;card.append(i);add(label,()=>{if(!why.trim()){$('msg').textContent='Type the reason first.';return}if(confirm(`${label}: ${m.full_name}?`))run(async()=>{await call(fn,{p_membership:m.id,...args,p_reason:why.trim()});return done})})};
+  if(canRole&&other&&m.status==='active')reasoned('Suspend','suspend_member',{},'Member suspended.');
+  if(canRole&&other)reasoned('Remove member','remove_member',{p_kind:'removed'},'Member removed.');
+  const chair=r?.key==='chief_admin';
+  if(m.status==='active'&&other)for(const[pu,l,ok]of[['recovery','Forgot PIN',chair?helps:canPin],['device','New phone',chair?helps:canPhone]])if(ok)add(l,()=>run(async()=>'It works only after another official approves it under Approvals. It lasts 48 hours.\n'+await code(m,pu)));
+  if(canRole&&m.status==='suspended')add('Reinstate',()=>run(async()=>{await call('reinstate_member',{p_membership:m.id});return'Member reinstated.'}))}
+ btn('Back',start,'link')}
 const CATS=T('💰|Money,👥|Members,🏛️|Governance,💬|Messages,⚙️|Settings');
 const TILES={Money:T('➕|Record payment|record,💸|Pay out and fines|payouts,🏦|Loan rules|s:loans,🆘|Ask for help|a:request_social_claim,❤️|Social fund|s:social_fund,📅|Work period|s:period,⚠️|Fines|s:fines,🎁|Share-out|s:shareout,🧮|Cash counts|s:cash,📒|Opening balances|s:opening,✅|Payout approval|s:payout_approval,🏗️|Projects,📈|Shares,🏧|Outside borrowing,🔁|Subscriptions'),
 Members:T('👥|Register and list|members,📝|Registration form|s:membership,🔑|Office powers|s:offices,🪑|Number of officials|s:seats,📱|Phone codes,🚪|Leaving members,🗄️|Suspended and removed|archive'),
@@ -80,7 +124,7 @@ const box=()=>$('home');
 function row(t){box().append(el('div','row',t))}
 function btn(t,f,cls){const b=el('button',cls,t);b.onclick=f;box().append(b)}
 function grid(list){const g=el('div','grid');for(const[i,l,go]of list){const b=el('button','tile');b.append(el('span','',i),el('small','',l));
- if(go==='signout')b.onclick=()=>location.reload();else if(go==='refresh')b.onclick=load;else if(go&&go.startsWith('c:'))b.onclick=()=>category(l);else{b.classList.add('soon');b.onclick=()=>$('msg').textContent=l+' is not on the web yet.'}g.append(b)}box().append(g)}
+ if(go==='signout')b.onclick=()=>location.reload();else if(go==='refresh')b.onclick=load;else if(go==='members')b.onclick=()=>members();else if(go&&go.startsWith('c:'))b.onclick=()=>category(l);else{b.classList.add('soon');b.onclick=()=>$('msg').textContent=l+' is not on the web yet.'}g.append(b)}box().append(g)}
 function clear(){box().textContent='';$('msg').textContent='';scrollTo(0,0)}
 const money=n=>HIDE?'••••':'UGX '+Number(n||0).toLocaleString('en-UG');
 function start(){clear();box().append(el('h2','',M.home.group||'Welcome'));if(M.home.name)row(M.home.name);
@@ -97,7 +141,7 @@ async function load(){
  const uid=JSON.parse(atob(S.token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub;
  const[data,home,me,set,opt]=await Promise.all([rpc('my_data'),rpc('member_home'),api(`memberships?select=role_id&user_id=eq.${uid}&tenant_id=eq.${S.tenant}`),api(`group_settings?select=bylaws&tenant_id=eq.${S.tenant}`),rpc('record_options').catch(()=>null)]);
  const r=(await api(`roles?select=key,permissions&id=eq.${me[0].role_id}`))[0];
- A=access(r.key,r.permissions,set[0]?.bylaws||{});CAN=opt?.allowed===true;M={data,home};start()}
+ S.uid=uid;A=access(r.key,r.permissions,set[0]?.bylaws||{});CAN=opt?.allowed===true;M={data,home};start()}
 async function show(token,tenant){S={token,tenant,account:$('acc').value.trim().toUpperCase()};await load();$('form').hidden=true;$('hint').hidden=true;$('more').hidden=true;$('home').hidden=false;$('msg').textContent=''}
 const SLIDES=[["", "Grow together", ["Small savings, made regularly, can grow into something that matters.", "Every strong future starts with one deliberate step.", "What a group builds patiently, one person rarely builds alone."]], ["🧾", "Every payment has a receipt", ["Each saving recorded here gets a receipt number you can check.", "Clear records protect both your money and your friendships.", "See when a payment was made and who recorded it."]], ["👁️", "Your savings, in your sight", ["Check your own balance on your own phone, when you need it.", "Knowing where you stand is the start of planning well.", "Hide your figures with one tap when others are near."]], ["🤝", "Responsibility is shared", ["The chairperson does not record money. The treasurer does.", "Your group agrees its own rules and who approves what.", "Trust grows where duties are clear."]], ["🔐", "Your account is yours", ["Your PIN and your approved phone protect your sign-in.", "Never share your PIN, not even with an official.", "A new phone needs approval before it can open your account."]], ["🎯", "Save with a purpose", ["School fees, a business, a home: name your goal and work towards it.", "Money saved with a purpose is harder to waste.", "Discipline today gives you choices tomorrow."]]];
 let page=0,visit=+(localStorage.getItem('visit')||0);localStorage.setItem('visit',(visit+1)%3000);
