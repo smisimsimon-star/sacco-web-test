@@ -273,4 +273,4 @@ private fun HelpPage(session: Session, onBack: () -> Unit) {
     }
 }
 
-fun money(v: Long): String = "UGX " + NumberFormat.getIntegerInstance(Locale.US).format(v)
+fun money(v: Long): String = "UGX " + (if (v < 0) "-" else "") + v.toString().removePrefix("-").reversed().chunked(3).joinToString(",").reversed()

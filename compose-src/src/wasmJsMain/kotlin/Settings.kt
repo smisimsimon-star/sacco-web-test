@@ -34,11 +34,11 @@ private class F(val key: String, val label: String, val type: Char, val def: Any
 private class Sec(val id: String, val title: String, val note: String, val fields: List<F>)
 
 private val officials = listOf("chief_admin" to "Chairperson", "treasurer" to "Treasurer", "secretary" to "Secretary", "monitor" to "Monitor")
-private suspend fun roles(vararg r: String) = JSONArray(r.toList())
-private suspend fun all() = roles("chief_admin", "treasurer", "secretary", "monitor")
-private suspend fun yes(key: String, label: String, def: Boolean) = F(key, label, 'b', def)
-private suspend fun num(key: String, label: String, def: Any? = null) = F(key, label, 'n', def)
-private suspend fun who(key: String, label: String, def: JSONArray? = null) = F(key, label, 'm', def, officials)
+private fun roles(vararg r: String) = JSONArray(r.toList())
+private fun all() = roles("chief_admin", "treasurer", "secretary", "monitor")
+private fun yes(key: String, label: String, def: Boolean) = F(key, label, 'b', def)
+private fun num(key: String, label: String, def: Any? = null) = F(key, label, 'n', def)
+private fun who(key: String, label: String, def: JSONArray? = null) = F(key, label, 'm', def, officials)
 private fun one(key: String, label: String, def: String?, vararg o: Pair<String, String>) = F(key, label, 'c', def, o.toList())
 
 private val permissions = listOf(

@@ -1,12 +1,31 @@
 package app
 
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 private class Loaded(val me: String, val canRegister: Boolean, val canChooseRole: Boolean, val members: JSONArray, val roles: JSONArray,
@@ -42,18 +61,21 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
     val later = remember { mutableStateMapOf<String, String>() }
     var adding by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    BackHandler { onBack() }
 
     LaunchedEffect(attempt) {
-        data = runCatching { load(session) }.getOrNull()
+        data = withContext(Dispatchers.IO) { runCatching { load(session) }.getOrNull() }
         if (data == null) note = "Could not load members. Check your internet."
-        needed = runCatching { required(session) }.getOrDefault(emptySet())
+        needed = withContext(Dispatchers.IO) { runCatching { required(session) }.getOrDefault(emptySet()) }
     }
 
     fun run(work: suspend () -> String) {
         busy = true
         note = ""
         scope.launch {
-            note = try { work() } catch (e: Refused) { e.message ?: "Not accepted." } catch (e: Throwable) { "No answer. Check the list before trying again." }
+            note = withContext(Dispatchers.IO) {
+                runCatching(work).getOrElse { (it as? Refused)?.message ?: "No answer. Check the list before trying again." }
+            }
             busy = false
             attempt++
         }
@@ -61,7 +83,7 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
 
     Page {
         Text("Members", style = MaterialTheme.typography.headlineMedium)
-        if (note.isNotEmpty()) Glass {
+        if (note.isNotEmpty()) Glass(solid = true) {
             SelectionContainer { Text(note) }
             if ("Code: " in note) {
                 Copy("Copy Account ID", note.substringAfter("Account ID: ").substringBefore("\n"))
@@ -87,7 +109,7 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
                     val n = name.trim()
                     val p = phone.trim()
                     run {
-                        val newId = newId()
+                        val newId = UUID.randomUUID().toString()
                         registerMember(session, newId, d.me, n, p, chosen!!)
                         name = ""
                         phone = ""
@@ -109,6 +131,7 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
                     .filter { it.getString("status") != "exited" && it.getString("full_name").trim().equals(m.getString("full_name").trim(), true) }
                     .sortedBy { it.getString("account_id") }.map { it.getString("id") }
                 Glass {
+                    Photo(session, "member-photos/${m.getString("id")}/image", 64.dp)
                     Text(m.getString("full_name") + if (same.size > 1) " (${same.indexOf(m.getString("id")) + 1})" else "", style = MaterialTheme.typography.titleMedium)
                     Text("$title \u00b7 ${m.getString("status")}")
                     if (!m.isNull("pending_role_id")) {
@@ -243,9 +266,4 @@ private suspend fun saveDetails(s: Session, id: String, mainPhone: String, value
         d.put("phones", JSONArray(listOf(mainPhone, other).filter { it.isNotEmpty() }.distinct()))
     }
     if (d.length() > 0) call(s, "set_applicant_details", JSONObject().put("p_membership", id).put("p_details", d))
-}
-
-@Composable
-private fun Copy(label: String, text: String) {
-    TextButton(onClick = { copyText(text) }) { Text(label) }
 }

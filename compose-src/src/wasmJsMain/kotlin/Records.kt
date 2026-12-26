@@ -38,7 +38,7 @@ private fun whenAt(v: String): String = runCatching {
     show.format(utc.parse(v.take(19))!!)
 }.getOrDefault(v)
 
-private class Work(val busy: Boolean, val message: String, val version: Int, val run: (String, () -> Unit) -> Unit)
+private class Work(val busy: Boolean, val message: String, val version: Int, val run: (String, suspend () -> Unit) -> Unit)
 
 /** One server action at a time, with what the server said. [version] rises after each, to reload. */
 @Composable

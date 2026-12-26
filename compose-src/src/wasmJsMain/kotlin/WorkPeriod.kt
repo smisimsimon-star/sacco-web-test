@@ -101,7 +101,7 @@ fun WorkPeriodSettings(session: Session, onBack: () -> Unit) {
         busy = true
         message = ""
         scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching(work) }
+            val result = withContext(Dispatchers.IO) { runCatching { work() } }
             reload()
             busy = false
             message = result.fold({ done() }, { if (it is Refused) it.message ?: "Not accepted." else "Could not connect. Try again." })

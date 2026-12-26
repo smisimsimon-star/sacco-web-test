@@ -40,8 +40,7 @@ suspend fun helpNotes(s: Session, section: String): Map<String, String> {
 }
 
 private suspend fun myMembership(s: Session): String {
-    val claims = android.util.Base64.decode(s.token.split(".")[1], android.util.Base64.URL_SAFE)
-    val user = JSONObject(String(claims)).getString("sub")
+    val user = userId(s)
     return rows(s, "memberships?select=id&user_id=eq.$user&tenant_id=eq.${s.tenantId}").getJSONObject(0).getString("id")
 }
 
