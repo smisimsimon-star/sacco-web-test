@@ -501,11 +501,24 @@ private fun PinPage(session: Session, onBack: () -> Unit) {
 
 
 @Composable
-fun DownloadsPage(session: Session, onBack: () -> Unit) {
-    Page { Text("Downloads are not on the web yet. Use the Android app for statements and reports."); TextButton(onClick = onBack) { Text("Back") } }
-}
-
-@Composable
 private fun PicturePage(session: Session, onBack: () -> Unit) {
-    Page { Text("Changing the group image is not on the web yet."); TextButton(onClick = onBack) { Text("Back") } }
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }
+    Page {
+        Text("Group image", style = MaterialTheme.typography.headlineMedium)
+        Glass {
+            Head("Add a picture or logo", "Shown behind the screens of everyone in this group, and no other group.")
+            Button(onClick = {
+                scope.launch {
+                    message = try {
+                        val got = choosePicture(session, "group-images/${session.tenantId}/image")
+                        if (got != null) { GroupImage.bitmap = got; "Saved. Your group now sees this image." } else ""
+                    } catch (e: Refused) { "Not accepted. Only the chairperson, or an official your group allows, can change the image." }
+                    catch (e: Throwable) { "Could not connect. Try again." }
+                }
+            }) { Text("Choose a picture") }
+        }
+        if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onBack) { Text("Back") }
+    }
 }

@@ -5,6 +5,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Dp
 
 const val BASE_URL = "https://nthrcxbuqrylvyeuawrq.supabase.co"
@@ -113,9 +114,9 @@ private fun encodeJs(t: String): String = js("encodeURIComponent(t)")
 object URLEncoder { fun encode(t: String, charset: String) = encodeJs(t) }
 object Locale { val US = "en-US" }
 class TimeZone(val offset: Long) { companion object { fun getTimeZone(id: String) = TimeZone(if (id == "UTC") 0L else 3 * 3600000L) } }
-private fun nowMs(): Double = js("Date.now()")
-private fun makeMs(y: Int, mo: Int, d: Int, h: Int, mi: Int, s: Int): Double = js("Date.UTC(y, mo, d, h, mi, s)")
-private fun part(ms: Double, i: Int): Int = js("(function(){const x = new Date(ms); return [x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate(), x.getUTCHours(), x.getUTCMinutes()][i]})()")
+fun nowMs(): Double = js("Date.now()")
+fun makeMs(y: Int, mo: Int, d: Int, h: Int, mi: Int, s: Int): Double = js("Date.UTC(y, mo, d, h, mi, s)")
+fun part(ms: Double, i: Int): Int = js("(function(){const x = new Date(ms); return [x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate(), x.getUTCHours(), x.getUTCMinutes()][i]})()")
 private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 class Date(val time: Long)
 class SimpleDateFormat(private val pattern: String, locale: String) {
@@ -141,11 +142,80 @@ class Calendar private constructor(private var ms: Long) {
     companion object { const val DAY_OF_MONTH = 5; fun getInstance() = Calendar(nowMs().toLong()) }
 }
 
-// ---- pictures are not on the web yet ----
-object GroupImage { var bitmap by mutableStateOf<ImageBitmap?>(null); fun load(s: Session): ImageBitmap? = null }
-@Composable fun Photo(s: Session, path: String, size: Dp, version: Int = 0) {}
-@Composable fun MyPicture(s: Session) {}
-@Composable fun MyPhoto(s: Session) {}
-@Composable fun PictureButton(s: Session, path: String, label: String, onSaved: () -> Unit) {}
-fun fetchPicture(s: Session, path: String): ImageBitmap? = null
+// ---- pictures and files, through the browser ----
+private fun jsImageGet(url: String, token: String, key: String, done: (String) -> Unit): Unit = js("""{
+  fetch(url, {cache: 'no-store', headers: {apikey: key, Authorization: 'Bearer ' + token}})
+    .then(r => r.ok ? r.blob() : null)
+    .then(b => { if (!b) return done(''); const f = new FileReader(); f.onload = () => done(String(f.result).split(',')[1] || ''); f.readAsDataURL(b) })
+    .catch(() => done(''))
+}""")
+
+/** A real page button is used, because iPhone only opens the photo picker from a direct tap. */
+private fun jsImagePick(url: String, token: String, key: String, done: (Int, String) -> Unit): Unit = js("""{
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center';
+  const card = document.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;padding:20px;width:80%;max-width:340px;font:17px system-ui;text-align:center';
+  const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*'; input.style.cssText = 'width:100%;margin:12px 0;font-size:16px';
+  const cancel = document.createElement('button'); cancel.textContent = 'Cancel'; cancel.style.cssText = 'padding:10px 24px;font-size:17px';
+  card.append('Choose a picture', input, cancel); box.append(card); document.body.append(box);
+  const end = (s, d) => { box.remove(); done(s, d) };
+  cancel.onclick = () => end(-1, '');
+  input.onchange = () => {
+    const file = input.files[0]; if (!file) return; card.textContent = 'Saving…';
+    const img = new Image(); const src = URL.createObjectURL(file);
+    img.onerror = () => end(-2, '');
+    img.onload = () => {
+      const k = Math.min(1, 1024 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(src);
+      const data = c.toDataURL('image/jpeg', 0.82).split(',')[1];
+      c.toBlob(blob => fetch(url, {method: 'POST', headers: {apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg', 'x-upsert': 'true'}, body: blob})
+        .then(r => end(r.status, data)).catch(() => end(0, '')), 'image/jpeg', 0.82);
+    };
+    img.src = src;
+  };
+}""")
+
+private fun jsOfferFile(name: String, mime: String, data: String, done: (String) -> Unit): Unit = js("""{
+  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)); const file = new File([bytes], name, {type: mime});
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center';
+  const card = document.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;padding:20px;width:80%;max-width:340px;font:17px system-ui;text-align:center;word-break:break-word';
+  const save = document.createElement('button'); save.textContent = 'Save file'; const cancel = document.createElement('button'); cancel.textContent = 'Close';
+  for (const b of [save, cancel]) b.style.cssText = 'padding:12px 24px;margin:8px;font-size:17px';
+  card.append(name, document.createElement('br'), save, cancel); box.append(card); document.body.append(box);
+  let result = ''; cancel.onclick = () => { box.remove(); done(result) };
+  save.onclick = () => {
+    if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file]}).then(() => { result = 'Saved.'; cancel.onclick() }).catch(() => {});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); result = 'Saved. Look in your downloads.'; cancel.onclick() }
+  };
+}""")
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+private fun picture(data: String): ImageBitmap? = runCatching {
+    org.jetbrains.skia.Image.makeFromEncoded(kotlin.io.encoding.Base64.decode(data)).toComposeImageBitmap()
+}.getOrNull()
+
+/** A private picture, or null when there is none or it is not yours to see. */
+suspend fun fetchPicture(s: Session, path: String): ImageBitmap? = suspendCoroutine { c ->
+    jsImageGet("$BASE_URL/storage/v1/object/authenticated/$path", s.token, API_KEY) { c.resume(if (it.isEmpty()) null else picture(it)) }
+}
+/** Lets the person choose a picture and saves it. Null when they cancel. */
+suspend fun choosePicture(s: Session, path: String): ImageBitmap? {
+    val (status, data) = suspendCoroutine<Pair<Int, String>> { c ->
+        jsImagePick("$BASE_URL/storage/v1/object/$path", s.token, API_KEY) { st, d -> c.resume(st to d) }
+    }
+    if (status == -1) return null
+    if (status == -2) throw Refused("That picture could not be read.")
+    check(status != 0)
+    if (status >= 300) throw Refused("The picture was not accepted.")
+    return picture(data)
+}
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+suspend fun offerFile(name: String, mime: String, bytes: ByteArray): String = suspendCoroutine { c ->
+    jsOfferFile(name, mime, kotlin.io.encoding.Base64.encode(bytes)) { c.resume(it) }
+}
+
+object GroupImage {
+    var bitmap by mutableStateOf<ImageBitmap?>(null)
+    suspend fun load(s: Session): ImageBitmap? = fetchPicture(s, "group-images/${s.tenantId}/image")
+}
 fun ImageBitmap.asImageBitmap() = this

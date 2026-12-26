@@ -388,3 +388,65 @@ fun LeadersPage(s: Session, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text("Back") }
     }
 }
+
+/** Chooses a picture from the phone and saves it at [path]. */
+@Composable
+fun PictureButton(s: Session, path: String, label: String, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }
+    OutlinedButton(onClick = {
+        scope.launch {
+            message = try { if (choosePicture(s, path) != null) { onSaved(); "Picture saved." } else "" }
+                catch (e: Refused) { e.message ?: "Not accepted." } catch (e: Throwable) { "Could not connect. Try again." }
+        }
+    }) { Text(label) }
+    if (message.isNotEmpty()) Text(message)
+}
+
+/** Takes no space at all when there is no picture. */
+@Composable
+fun Photo(s: Session, path: String, size: Dp, version: Int = 0) {
+    var shown by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path, version) { shown = fetchPicture(s, path) }
+    shown?.let { Image(it, "Photo", Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop) }
+}
+
+
+/** The owner's own picture. Nobody else can see it. */
+@Composable
+fun MyPicture(s: Session) {
+    var version by remember { mutableIntStateOf(0) }
+    val path = "avatars/${userId(s)}/image"
+    Photo(s, path, 120.dp, version)
+    PictureButton(s, path, "Choose my picture") { version++ }
+}
+
+/** A member's own optional photo, and the area shown for office holders. */
+@Composable
+fun MyPhoto(s: Session) {
+    val w = work()
+    var me by remember { mutableStateOf("") }
+    var area by remember { mutableStateOf("") }
+    var version by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                me = rows(s, "memberships?select=id&user_id=eq.${userId(s)}&tenant_id=eq.${s.tenantId}").getJSONObject(0).getString("id")
+                val p = rows(s, "member_profiles?select=details&membership_id=eq.$me")
+                if (p.length() > 0) area = p.getJSONObject(0).getJSONObject("details").text("area")
+            }
+        }
+    }
+    if (me.isEmpty()) return
+    Glass {
+        Text("My photo (optional)", style = MaterialTheme.typography.titleMedium)
+        Text("Your officials can see it to confirm who you are. If you hold an office, your group can see it.")
+        Photo(s, "member-photos/$me/image", 120.dp, version)
+        PictureButton(s, "member-photos/$me/image", "Choose my photo") { version++ }
+        Typed("Village or area (optional)", area) { area = it }
+        OutlinedButton(enabled = !w.busy, onClick = {
+            w.run("Saved.") { call(s, "set_my_area", JSONObject().put("p_tenant", s.tenantId).put("p_area", area.trim())) }
+        }) { Text("Save area") }
+        Said(w)
+    }
+}
