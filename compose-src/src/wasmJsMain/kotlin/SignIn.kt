@@ -1,0 +1,129 @@
+package app
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.*
+
+@Composable
+private fun Help(title: String, note: String) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, shape = CircleShape, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(36.dp)) { Text("?") }
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(note) },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } })
+}
+
+@Composable
+private fun Eye(visible: Boolean, toggle: () -> Unit) {
+    TextButton(onClick = toggle) { Text(if (visible) "Hide" else "Show") }
+}
+
+@Composable
+fun Field(label: String, value: String, note: String, secret: Boolean = false, icon: ImageVector? = null, onChange: (String) -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+            trailingIcon = if (secret) ({ Eye(visible) { visible = !visible } }) else null,
+            visualTransformation = if (secret && !visible) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.NumberPassword else KeyboardType.Ascii),
+            modifier = Modifier.weight(1f).shadow(6.dp, RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
+            leadingIcon = icon?.let { { Icon(it, null, tint = Color(0xFF0A5A60)) } },
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White),
+        )
+        Spacer(Modifier.width(8.dp))
+        Help(label, note)
+    }
+}
+
+/** The sign-in background: soft sunrise, hills and a gold line. */
+private fun DrawScope.scene() {
+    val w = size.width
+    val h = size.height
+    drawRect(Brush.verticalGradient(listOf(Color(0xFFBFE3E5), Color(0xFFF4FBFA), Color(0xFFFDF6E4), Color(0xFFCFE8E4))))
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF3CC), Color.Transparent), Offset(w / 2, h * 0.12f), w * 0.6f), w * 0.6f, Offset(w / 2, h * 0.12f))
+    listOf(Triple(0.12f, 0.24f, 14f), Triple(0.86f, 0.31f, 18f), Triple(0.78f, 0.05f, 9f), Triple(0.94f, 0.47f, 11f), Triple(0.09f, 0.79f, 10f))
+        .forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.55f), r.dp.toPx(), Offset(w * x, h * y)) }
+    fun hill(start: Float, a: Float, b: Float, end: Float) = Path().apply {
+        moveTo(0f, h * start)
+        cubicTo(w * 0.3f, h * a, w * 0.65f, h * b, w, h * end)
+    }
+    fun fill(p: Path, colour: Color) = drawPath(p.apply { lineTo(w, h); lineTo(0f, h); close() }, colour)
+    fill(hill(0.84f, 0.77f, 0.89f, 0.81f), Color(0x8C8CC7BF))
+    fill(hill(0.89f, 0.83f, 0.93f, 0.87f), Color(0x993F9A93))
+    fill(hill(0.93f, 0.89f, 1.0f, 0.93f), Color(0xFF0A5A60))
+    drawPath(hill(0.928f, 0.888f, 0.998f, 0.928f), Color(0xFFD9AE4E), style = Stroke(4.dp.toPx()))
+}
+
+@Composable
+fun SignIn() {
+    var firstTime by remember { mutableStateOf(false) }
+    var account by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun submit() { message = "This test only checks the design. Sign-in comes next." }
+
+    Box(Modifier.fillMaxSize().drawBehind { scene() }) {
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val round = RoundedCornerShape(24.dp)
+            Box(Modifier.size(112.dp)) {
+                Logo(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().clip(round).background(Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.28f), 0.45f to Color.Transparent, 1f to Color.White.copy(alpha = 0.10f))))
+            }
+            if (firstTime) Text("Set up this phone", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Field("Account ID", account, "The ID your group gave you: group code, member number and a check letter.", icon = Icons.Outlined.Person) { account = it }
+            if (firstTime) Field("Code", code, "The one-time code from your group, used to activate your account or a new phone.") { code = it }
+            Field(if (firstTime) "Choose a PIN" else "PIN", pin, "Your secret number. Never share it, not even with officials.", secret = true, icon = Icons.Outlined.Lock) { pin = it }
+            val ready = !busy && account.isNotBlank() && pin.isNotBlank() && (!firstTime || code.isNotBlank())
+            val pill = RoundedCornerShape(28.dp)
+            Box(
+                Modifier.fillMaxWidth().height(56.dp).shadow(8.dp, pill).clip(pill)
+                    .background(Brush.verticalGradient(0f to Color(0xFF4FB3AE), 0.5f to Color(0xFF11757B), 1f to Color(0xFF06454D)))
+                    .border(1.5.dp, Color(0xFFE8C266), pill).alpha(if (ready) 1f else 0.6f)
+                    .clickable(enabled = ready) { submit() },
+                contentAlignment = Alignment.Center,
+            ) { Text(if (busy) "Please wait" else "Continue  \u2192", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            TextButton(onClick = { firstTime = !firstTime; message = "" }) { Text(if (firstTime) "I already have a PIN" else "First time or new phone", fontWeight = FontWeight.Bold) }
+            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(20.dp))
+            val ink = Color(0xFF0B3F48)
+            Text("Grow with your group", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = ink)
+            Text("Save  \u2022  Grow  \u2022  Prosper", color = Color(0xFF2F7378))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Icons.Outlined.CheckCircle to "Every payment gets a receipt", Icons.Outlined.Person to "Run by your group's own rules",
+                    Icons.Outlined.Lock to "Your PIN, your approved phone").forEach { (icon, words) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = Color(0xFF8F6216))
+                        Spacer(Modifier.width(10.dp))
+                        Text(words, color = ink)
+                    }
+                }
+            }
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+}
