@@ -2,36 +2,56 @@ package app
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.withContext
 
 @Composable
-private fun Help(title: String, note: String) {
-    var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, shape = CircleShape, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(36.dp)) { Text("?") }
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(note) },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } })
+fun App() {
+    var welcomed by remember { mutableStateOf(false) }
+    var signedInAs by remember { mutableStateOf<Session?>(null) }
+    val session = signedInAs
+    var owner by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    val signedOwner = owner
+    when {
+        session != null -> Home(session) { signedInAs = null }
+        signedOwner != null -> OwnerScreen(signedOwner.first, signedOwner.second) { owner = null }
+        !welcomed -> WelcomeScreens { welcomed = true }
+        else -> SignIn(onOwner = { token, codes -> owner = token to codes }) { signedInAs = it }
+    }
 }
 
 @Composable
-private fun Eye(visible: Boolean, toggle: () -> Unit) {
-    TextButton(onClick = toggle) { Text(if (visible) "Hide" else "Show") }
+fun Help(title: String, note: String) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(32.dp)) { Text("?") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        title = { Text(title) },
+        text = { Text(note) },
+    )
 }
 
 @Composable
@@ -53,27 +73,8 @@ fun Field(label: String, value: String, note: String, secret: Boolean = false, i
     }
 }
 
-/** The sign-in background: soft sunrise, hills and a gold line. */
-private fun DrawScope.scene() {
-    val w = size.width
-    val h = size.height
-    drawRect(Brush.verticalGradient(listOf(Color(0xFFBFE3E5), Color(0xFFF4FBFA), Color(0xFFFDF6E4), Color(0xFFCFE8E4))))
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF3CC), Color.Transparent), Offset(w / 2, h * 0.12f), w * 0.6f), w * 0.6f, Offset(w / 2, h * 0.12f))
-    listOf(Triple(0.12f, 0.24f, 14f), Triple(0.86f, 0.31f, 18f), Triple(0.78f, 0.05f, 9f), Triple(0.94f, 0.47f, 11f), Triple(0.09f, 0.79f, 10f))
-        .forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.55f), r.dp.toPx(), Offset(w * x, h * y)) }
-    fun hill(start: Float, a: Float, b: Float, end: Float) = Path().apply {
-        moveTo(0f, h * start)
-        cubicTo(w * 0.3f, h * a, w * 0.65f, h * b, w, h * end)
-    }
-    fun fill(p: Path, colour: Color) = drawPath(p.apply { lineTo(w, h); lineTo(0f, h); close() }, colour)
-    fill(hill(0.84f, 0.77f, 0.89f, 0.81f), Color(0x8C8CC7BF))
-    fill(hill(0.89f, 0.83f, 0.93f, 0.87f), Color(0x993F9A93))
-    fill(hill(0.93f, 0.89f, 1.0f, 0.93f), Color(0xFF0A5A60))
-    drawPath(hill(0.928f, 0.888f, 0.998f, 0.928f), Color(0xFFD9AE4E), style = Stroke(4.dp.toPx()))
-}
-
 @Composable
-fun SignIn(onDone: (Session) -> Unit) {
+fun SignIn(onOwner: (String, List<String>) -> Unit, onDone: (Session) -> Unit) {
     val scope = rememberCoroutineScope()
     var firstTime by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf("") }
@@ -87,18 +88,20 @@ fun SignIn(onDone: (Session) -> Unit) {
         message = ""
         val id = account.trim().uppercase()
         val isOwner = id.startsWith("OWNER-")
-        if (isOwner) { busy = false; message = "Platform owner sign-in is not on the web yet."; return }
-        val body = buildJsonObject {
-            put("action", if (firstTime) "activate" else "login")
-            put("account_id", id); put("pin", pin); put("device_hash", deviceHash()); put("label", "Web")
-            if (firstTime) put("code", code.trim())
-        }
+        val body = JSONObject().put("action", if (firstTime) "activate" else if (isOwner) "signin" else "login")
+            .put("account_id", id).put("pin", pin).put("device_hash", deviceHash())
+        if (firstTime) body.put("code", code.trim())
         scope.launch {
-            val r = authCall(body)
+            val r = withContext(Dispatchers.IO) { runCatching { if (isOwner) ownerCall(body) else authCall(body) }.getOrNull() }
             busy = false
             when {
                 r == null -> message = "Could not connect. Check your internet."
                 r.optBoolean("pending") -> message = "Saved. Wait for your group to approve you, then sign in."
+                r.optBoolean("ok") && isOwner -> {
+                    val list = r.optJSONArray("codes")
+                    onOwner(r.getJSONObject("session").getString("access_token"),
+                        if (list == null) emptyList() else (0 until list.length()).map { list.getString(it) })
+                }
                 r.optBoolean("ok") -> onDone(Session(id, r.getJSONObject("session").getString("access_token"),
                     r.optString("tenant_id").ifEmpty { r.getJSONObject("profile").getString("tenant_id") }))
                 else -> message = when (r.optString("reason").ifEmpty { r.optString("error") }) {
@@ -160,4 +163,23 @@ fun SignIn(onDone: (Session) -> Unit) {
             Spacer(Modifier.height(48.dp))
         }
     }
+}
+
+/** The sign-in background: soft sunrise, hills and a gold line. */
+private fun DrawScope.scene() {
+    val w = size.width
+    val h = size.height
+    drawRect(Brush.verticalGradient(listOf(Color(0xFFBFE3E5), Color(0xFFF4FBFA), Color(0xFFFDF6E4), Color(0xFFCFE8E4))))
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF3CC), Color.Transparent), Offset(w / 2, h * 0.12f), w * 0.6f), w * 0.6f, Offset(w / 2, h * 0.12f))
+    listOf(Triple(0.12f, 0.24f, 14f), Triple(0.86f, 0.31f, 18f), Triple(0.78f, 0.05f, 9f), Triple(0.94f, 0.47f, 11f), Triple(0.09f, 0.79f, 10f))
+        .forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.55f), r.dp.toPx(), Offset(w * x, h * y)) }
+    fun hill(start: Float, a: Float, b: Float, end: Float) = Path().apply {
+        moveTo(0f, h * start)
+        cubicTo(w * 0.3f, h * a, w * 0.65f, h * b, w, h * end)
+    }
+    fun fill(p: Path, colour: Color) = drawPath(p.apply { lineTo(w, h); lineTo(0f, h); close() }, colour)
+    fill(hill(0.84f, 0.77f, 0.89f, 0.81f), Color(0x8C8CC7BF))
+    fill(hill(0.89f, 0.83f, 0.93f, 0.87f), Color(0x993F9A93))
+    fill(hill(0.93f, 0.89f, 1.0f, 0.93f), Color(0xFF0A5A60))
+    drawPath(hill(0.928f, 0.888f, 0.998f, 0.928f), Color(0xFFD9AE4E), style = Stroke(4.dp.toPx()))
 }

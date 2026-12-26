@@ -1,84 +1,128 @@
 package app
 
-import kotlinx.serialization.json.*
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
-
-const val BASE_URL = "https://nthrcxbuqrylvyeuawrq.supabase.co"
-private const val API_KEY = "sb_publishable_oB7qWwjeE6Nwab4064tTqA_jm750cZ7"
-
-private fun wrap(e: JsonElement?): Any? = when (e) { is JsonObject -> JSONObject(e); is JsonArray -> JSONArray(e); else -> e }
-private fun text(e: JsonElement?): String = when (e) { null, JsonNull -> ""; is JsonPrimitive -> e.content; else -> e.toString() }
-
-/** The parts of Android's org.json that the app's screens use. */
-class JSONObject(o: JsonObject = JsonObject(emptyMap())) {
-    private val m: MutableMap<String, JsonElement> = o.toMutableMap()
-    val json get() = JsonObject(m)
-    fun put(k: String, v: String) = apply { m[k] = JsonPrimitive(v) }
-    fun put(k: String, v: JSONArray) = apply { m[k] = v.json }
-    fun put(k: String, v: JSONObject) = apply { m[k] = v.json }
-    fun length() = m.size
-    fun isNull(k: String) = m[k] == null || m[k] == JsonNull
-    fun optString(k: String, d: String = "") = if (k in m) text(m[k]) else d
-    fun getString(k: String) = text(m.getValue(k))
-    fun optLong(k: String) = (m[k] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: 0L
-    fun optBoolean(k: String) = (m[k] as? JsonPrimitive)?.booleanOrNull == true
-    fun optJSONObject(k: String) = wrap(m[k]) as? JSONObject
-    fun optJSONArray(k: String) = wrap(m[k]) as? JSONArray
-    fun getJSONObject(k: String) = optJSONObject(k) ?: error(k)
-    fun getJSONArray(k: String) = optJSONArray(k) ?: error(k)
-}
-class JSONArray(val json: JsonArray = JsonArray(emptyList())) {
-    constructor(list: List<String>) : this(JsonArray(list.map { JsonPrimitive(it) }))
-    fun length() = json.size
-    fun getString(i: Int) = text(json[i])
-    fun getJSONObject(i: Int) = JSONObject(json[i] as JsonObject)
-    override fun toString() = json.toString()
-}
-
-class Refused(message: String) : Exception(message)
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class Session(val accountId: String, val token: String, val tenantId: String)
 
-private fun jsFetch(url: String, method: String, auth: String, key: String, body: String?, done: (Int, String) -> Unit): Unit =
-    js("{ fetch(url, {method: method, headers: {apikey: key, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json'}, body: body === null ? undefined : body}).then(r => r.text().then(t => done(r.status, t))).catch(() => done(0, '')) }")
 
-private suspend fun http(path: String, token: String?, body: JsonObject?): Pair<Int, String> = suspendCoroutine { c ->
-    jsFetch(BASE_URL + path, if (body == null) "GET" else "POST", token ?: API_KEY, API_KEY, body?.toString()) { s, t -> c.resume(s to t) }
+
+
+
+/** The server said no, and why. */
+
+/** What this person may record, and for whom. Blocking call. */
+suspend fun recordOptions(s: Session): JSONObject = JSONObject(rpc(s, "record_options", JSONObject().put("p_tenant", s.tenantId)))
+
+/** Saves one payment and returns the receipt number. The same request ID is never saved twice. Blocking call. */
+suspend fun recordPayment(s: Session, member: String, type: String, amount: Long, method: String, txn: String, request: String): String =
+    rpc(
+        s, "record_payment",
+        JSONObject().put("p_tenant", s.tenantId).put("p_member", member).put("p_type", type).put("p_amount", amount)
+            .put("p_method", method).put("p_txn", txn).put("p_request", request),
+    ).trim()
+
+
+
+/** Approvals, recent payments and the open work period. A part that fails to load is left out. Blocking call. */
+suspend fun homeExtras(s: Session): JSONObject {
+    val out = JSONObject()
+    val tenant = JSONObject().put("p_tenant", s.tenantId)
+    runCatching { out.put("approvals", JSONArray(rpc(s, "my_approvals", tenant))) }
+    val me = runCatching {
+        val user = userId(s)
+        read(s, "memberships?select=id&user_id=eq.$user&tenant_id=eq.${s.tenantId}").getJSONObject(0).getString("id")
+    }.getOrNull() ?: return out
+    runCatching {
+        out.put("recent", read(s, "ledger_entries?select=receipt_no,entry_type,amount,direction&membership_id=eq.$me&order=created_at.desc&limit=5"))
+    }
+    runCatching {
+        val open = read(s, "work_periods?select=id,ends_on&tenant_id=eq.${s.tenantId}&status=eq.open&limit=1")
+        if (open.length() == 0) out.put("period", JSONObject())
+        else {
+            val p = open.getJSONObject(0)
+            val rows = JSONArray(rpc(s, "work_period_status", JSONObject().put("p_period", p.getString("id"))))
+            val mine = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.getString("membership_id") == me }
+            p.put("missed", mine.count { it.getString("status") == "missed" })
+            mine.filter { it.getString("status") == "due" || it.getString("status") == "part_paid" }
+                .minByOrNull { it.getString("due_on") }?.let { p.put("next", it.getString("due_on")) }
+            out.put("period", p)
+        }
+    }
+    return out
 }
 
-suspend fun authCall(body: JsonObject): JSONObject? =
-    runCatching { JSONObject(Json.parseToJsonElement(http("/functions/v1/auth", null, body).second) as JsonObject) }.getOrNull()
-
-private suspend fun request(s: Session, path: String, body: JsonObject?): JsonElement {
-    val (status, t) = http("/rest/v1/$path", s.token, body)
-    check(status in 200..299)
-    return Json.parseToJsonElement(t)
+/** The group's saving rules and its open work period, if any. Blocking call. */
+suspend fun periodSetup(s: Session): JSONObject {
+    val out = JSONObject()
+    val rules = read(s, "savings_rules?select=*&tenant_id=eq.${s.tenantId}")
+    if (rules.length() > 0) out.put("rules", rules.getJSONObject(0))
+    val open = read(s, "work_periods?select=id,starts_on,ends_on&tenant_id=eq.${s.tenantId}&status=eq.open&limit=1")
+    if (open.length() > 0) out.put("open", open.getJSONObject(0))
+    return out
 }
-suspend fun rows(s: Session, path: String) = JSONArray(request(s, path, null) as JsonArray)
-suspend fun call(s: Session, name: String) = JSONObject(request(s, "rpc/$name", buildJsonObject { put("p_tenant", s.tenantId) }) as JsonObject)
 
-private fun jwtSub(t: String): String = js("JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub")
-fun userId(s: Session) = jwtSub(s.token)
-
-fun deviceHash(): String = js("(function(){let d = localStorage.getItem('device'); if (!d) { d = crypto.randomUUID() + crypto.randomUUID(); localStorage.setItem('device', d) } return d})()")
-
-fun money(v: Long): String = "UGX " + (if (v < 0) "-" else "") + v.toString().removePrefix("-").reversed().chunked(3).joinToString(",").reversed()
-
-private suspend fun post(s: Session, path: String, body: JSONObject): String {
-    val (status, t) = http("/rest/v1/$path", s.token, body.json)
-    if (status == 0) error("offline")
-    if (status >= 300) throw Refused(runCatching { JSONObject(Json.parseToJsonElement(t) as JsonObject).optString("message") }.getOrNull()?.ifEmpty { null } ?: "Not accepted.")
-    return t
+suspend fun saveSavingRules(s: Session, options: JSONObject) {
+    rpc(s, "propose_options", JSONObject().put("p_tenant", s.tenantId).put("p_section", "savings").put("p_options", options))
 }
-suspend fun call(s: Session, name: String, body: JSONObject): String = post(s, "rpc/$name", body)
+
+suspend fun openPeriod(s: Session, starts: String, ends: String) {
+    rpc(s, "open_work_period", JSONObject().put("p_tenant", s.tenantId).put("p_starts", starts).put("p_ends", ends))
+}
+
+suspend fun closePeriod(s: Session, id: String) {
+    rpc(s, "close_work_period", JSONObject().put("p_period", id))
+}
+
 suspend fun bylaws(s: Session): JSONObject {
-    val r = rows(s, "group_settings?select=bylaws&tenant_id=eq.${s.tenantId}")
-    return (if (r.length() > 0) r.getJSONObject(0).optJSONObject("bylaws") else null) ?: JSONObject()
+    val rows = read(s, "group_settings?select=bylaws&tenant_id=eq.${s.tenantId}")
+    return (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("bylaws") else null) ?: JSONObject()
 }
-fun newId(): String = js("crypto.randomUUID()")
-suspend fun registerMember(s: Session, id: String, me: String, name: String, phone: String, role: String) {
-    post(s, "memberships", JSONObject().put("id", id).put("tenant_id", s.tenantId).put("full_name", name).put("phone", phone)
-        .put("role_id", role).put("status", "invited").put("created_by", me))
+
+suspend fun call(s: Session, name: String, body: JSONObject): String = rpc(s, name, body)
+
+suspend fun approvalsList(s: Session): JSONArray = JSONArray(rpc(s, "my_approvals", JSONObject().put("p_tenant", s.tenantId)))
+
+suspend fun waitingChanges(s: Session): JSONArray = read(s, "bylaw_versions?select=id,proposed_at&tenant_id=eq.${s.tenantId}&status=eq.proposed")
+
+suspend fun contacts(s: Session): JSONObject? {
+    val rows = read(s, "platform_contacts?select=email,phone,whatsapp")
+    return if (rows.length() > 0) rows.getJSONObject(0) else null
 }
-fun copyText(t: String): Unit = js("{ navigator.clipboard.writeText(t) }")
+
+
+
+
+
+/** Reads rows the signed-in person is allowed to see. Blocking call. */
+suspend fun rows(s: Session, path: String): JSONArray = read(s, path)
+
+
+
+
+
+

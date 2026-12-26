@@ -1,14 +1,32 @@
 package app
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
 
 /** [go] is empty until the screen is built. */
 class Tile(val icon: String, val label: String, val go: String = "")
@@ -57,6 +75,13 @@ class Access(private val role: String, private val permissions: Set<String>, pri
         label in setOf("Projects", "Shares", "Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
         else -> true
     }
+}
+
+suspend fun loadAccess(s: Session): Access {
+    val me = rows(s, "memberships?select=role_id&user_id=eq.${userId(s)}&tenant_id=eq.${s.tenantId}").getJSONObject(0)
+    val role = rows(s, "roles?select=key,permissions&id=eq.${me.getString("role_id")}").getJSONObject(0)
+    val a = role.getJSONArray("permissions")
+    return Access(role.getString("key"), (0 until a.length()).map { a.getString(it) }.toSet(), bylaws(s))
 }
 
 /** Until the role is known, only what every member has is shown. */
@@ -163,3 +188,63 @@ fun TileGrid(items: List<Tile>, onPick: (String) -> Unit) {
     }
 }
 
+/** Balances, and each payment with its details on tapping. */
+@Composable
+fun MyMoney(session: Session, home: JSONObject?, onGo: (String) -> Unit, onBack: () -> Unit) {
+    var list by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var names by remember { mutableStateOf(emptyMap<String, String>()) }
+    var open by remember { mutableStateOf(-1) }
+    var failed by remember { mutableStateOf(false) }
+    BackHandler { onBack() }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val people = rows(session, "memberships?select=id,user_id,full_name&tenant_id=eq.${session.tenantId}")
+                val all = (0 until people.length()).map { people.getJSONObject(it) }
+                names = all.associate { it.getString("id") to it.getString("full_name") }
+                val me = all.first { it.optString("user_id") == userId(session) }.getString("id")
+                val r = rows(session, "ledger_entries?select=receipt_no,entry_type,amount,direction,method,network_txn_id,recorded_by,created_at&membership_id=eq.$me&order=created_at.desc&limit=50")
+                list = (0 until r.length()).map { r.getJSONObject(it) }
+            }.onFailure { failed = true }
+        }
+    }
+    Page {
+        Text("My profile", style = MaterialTheme.typography.headlineMedium)
+        MyPhoto(session)
+        Text("Account ID: ${session.accountId}")
+        Copy("Copy Account ID", session.accountId)
+        Button(onClick = { onGo("a:request_loan") }, modifier = Modifier.fillMaxWidth()) { Text("Ask for loan") }
+        OutlinedButton(onClick = { onGo("s:details") }, modifier = Modifier.fillMaxWidth()) { Text("My details") }
+        OutlinedButton(onClick = { onGo("downloads") }, modifier = Modifier.fillMaxWidth()) { Text("Download my statement") }
+        if (home != null) Glass {
+            Eye(!Privacy.hideMoney) { Privacy.hideMoney = !Privacy.hideMoney }
+            Text("Savings: ${privateMoney(home.optLong("savings"))}")
+            Text("Loan I owe: ${privateMoney(home.optLong("loan"))}")
+            Text("Social fund: ${privateMoney(home.optLong("social"))}")
+            val s = home.optJSONObject("shareout")
+            Text("Share-out: " + if (s == null) "None yet" else privateMoney(s.optLong("amount")))
+        }
+        list?.forEach { e ->
+            val no = e.optInt("receipt_no")
+            Glass {
+                Column(Modifier.fillMaxWidth().clickable { open = if (open == no) -1 else no }) {
+                    Text(e.optString("entry_type").replace('_', ' ').replaceFirstChar(Char::uppercase) + ", receipt $no")
+                    Text((if (e.optString("direction") == "out") "- " else "") + privateMoney(e.optLong("amount")), style = MaterialTheme.typography.titleMedium)
+                    if (open == no) {
+                        val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                        val show = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("Africa/Kampala") }
+                        Text("Date: " + show.format(utc.parse(e.getString("created_at").take(19))!!))
+                        Text("Paid by: " + e.optString("method").replace('_', ' '))
+                        if (!e.isNull("network_txn_id")) {
+                            Text("Transaction ID: ${e.optString("network_txn_id")}")
+                            Copy("Copy transaction ID", e.optString("network_txn_id"))
+                        }
+                        Text("Recorded by: " + (names[e.optString("recorded_by")] ?: "an official"))
+                    }
+                }
+            }
+        }
+        if (failed) Text("Could not load payments.") else if (list == null) CircularProgressIndicator()
+        TextButton(onClick = onBack) { Text("Back") }
+    }
+}

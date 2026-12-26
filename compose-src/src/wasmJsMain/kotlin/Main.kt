@@ -1,6 +1,8 @@
 package app
 
 import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -20,15 +22,9 @@ fun main() {
         val resolver = LocalFontFamilyResolver.current
         var ready by remember { mutableStateOf(false) }
         LaunchedEffect(emoji) { if (emoji != null) { resolver.preload(FontFamily(emoji)); ready = true } }
-        var welcome by remember { mutableStateOf(true) }
         SaccoTheme {
             if (!ready) Text("Loading…")
-            else if (welcome) WelcomeScreens { welcome = false }
-            else {
-                var session by remember { mutableStateOf<Session?>(null) }
-                val s = session
-                if (s == null) SignIn { session = it } else Home(s) { session = null }
-            }
+            else Surface(Modifier.fillMaxSize()) { App() }
         }
     }
 }
