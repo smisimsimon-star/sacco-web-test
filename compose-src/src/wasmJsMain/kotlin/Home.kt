@@ -36,9 +36,9 @@ fun Page(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-private class Loaded(val access: Access, val canRecord: Boolean, val home: JSONObject, val payments: JSONArray)
+private class HomeData(val access: Access, val canRecord: Boolean, val home: JSONObject, val payments: JSONArray)
 
-private suspend fun load(s: Session): Loaded {
+private suspend fun load(s: Session): HomeData {
     val people = rows(s, "memberships?select=id,role_id&user_id=eq.${userId(s)}&tenant_id=eq.${s.tenantId}").getJSONObject(0)
     val role = rows(s, "roles?select=key,permissions&id=eq.${people.getString("role_id")}").getJSONObject(0)
     val p = role.getJSONArray("permissions")
@@ -46,12 +46,12 @@ private suspend fun load(s: Session): Loaded {
     val access = Access(role.getString("key"), (0 until p.length()).map { p.getString(it) }.toSet(), law)
     val options = runCatching { call(s, "record_options") }.getOrNull()
     val payments = rows(s, "ledger_entries?select=receipt_no,entry_type,amount,direction&membership_id=eq.${people.getString("id")}&order=created_at.desc&limit=50")
-    return Loaded(access, options?.optBoolean("allowed") == true, call(s, "member_home"), payments)
+    return HomeData(access, options?.optBoolean("allowed") == true, call(s, "member_home"), payments)
 }
 
 @Composable
 fun Home(session: Session, onSignOut: () -> Unit) {
-    var data by remember { mutableStateOf<Loaded?>(null) }
+    var data by remember { mutableStateOf<HomeData?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var category by remember { mutableStateOf("") }
