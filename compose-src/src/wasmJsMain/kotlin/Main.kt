@@ -21,7 +21,7 @@ fun main() {
         var ready by remember { mutableStateOf(false) }
         LaunchedEffect(emoji) { if (emoji != null) { resolver.preload(FontFamily(emoji)); ready = true } }
         var welcome by remember { mutableStateOf(true) }
-        MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF0A5A60))) {
+        SaccoTheme {
             if (!ready) Text("Loading…")
             else if (welcome) WelcomeScreens { welcome = false } else SignIn()
         }
