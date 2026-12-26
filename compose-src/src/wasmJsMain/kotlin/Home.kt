@@ -58,6 +58,7 @@ fun Home(session: Session, onSignOut: () -> Unit) {
     var mine by remember { mutableStateOf(false) }
     var hide by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var members by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         failed = false
         data = runCatching { load(session) }.getOrNull()
@@ -70,8 +71,13 @@ fun Home(session: Session, onSignOut: () -> Unit) {
             go.startsWith("c:") -> category = go.drop(2)
             go == "refresh" -> { category = ""; data = null; attempt++ }
             go == "signout" -> onSignOut()
+            go == "members" -> members = true
             else -> note = "This screen is not on the web yet."
         }
+    }
+    if (members) {
+        MembersPage(session) { members = false; attempt++ }
+        return
     }
     key(category, mine) {
         Page {
