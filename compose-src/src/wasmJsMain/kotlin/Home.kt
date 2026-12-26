@@ -100,6 +100,10 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         RecordPayment(session, current) { screen = "home"; attempt++ }
         return
     }
+    if (screen == "checks") {
+        MoneyChecksPage(session) { screen = "home"; attempt++ }
+        return
+    }
     if (screen == "payouts") {
         PayoutsPage(session) { screen = "home"; attempt++ }
         return
