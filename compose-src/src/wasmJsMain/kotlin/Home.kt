@@ -104,6 +104,10 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         MoneyChecksPage(session) { screen = "home"; attempt++ }
         return
     }
+    if (screen == "shareopening") {
+        ShareOpeningPage(session) { screen = "home"; attempt++ }
+        return
+    }
     if (screen == "payouts") {
         PayoutsPage(session) { screen = "home"; attempt++ }
         return

@@ -97,6 +97,7 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         if (canRecord) Tile("\u2795", "Record payment", "record") else null,
         if (canRecord) Tile("\uD83D\uDCB8", "Pay out and fines", "payouts") else null,
         Tile("\u2611\uFE0F", "Confirm, fines, cash", "checks"),
+        Tile("\uD83E\uDD1D", "Share-out, opening, loans", "shareopening"),
         Tile("\uD83C\uDFE6", "Loan rules", "s:loans"),
         Tile("\uD83C\uDD98", "Ask for help", "a:request_social_claim"),
         Tile("\u2764\uFE0F", "Social fund", "s:social_fund"),
