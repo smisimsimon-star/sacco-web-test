@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.*
 
 @Composable
 private fun Help(title: String, note: String) {
@@ -71,7 +73,8 @@ private fun DrawScope.scene() {
 }
 
 @Composable
-fun SignIn() {
+fun SignIn(onDone: (Session) -> Unit) {
+    val scope = rememberCoroutineScope()
     var firstTime by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -79,7 +82,38 @@ fun SignIn() {
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
-    fun submit() { message = "This test only checks the design. Sign-in comes next." }
+    fun submit() {
+        busy = true
+        message = ""
+        val id = account.trim().uppercase()
+        val isOwner = id.startsWith("OWNER-")
+        if (isOwner) { busy = false; message = "Platform owner sign-in is not on the web yet."; return }
+        val body = buildJsonObject {
+            put("action", if (firstTime) "activate" else "login")
+            put("account_id", id); put("pin", pin); put("device_hash", deviceHash()); put("label", "Web")
+            if (firstTime) put("code", code.trim())
+        }
+        scope.launch {
+            val r = authCall(body)
+            busy = false
+            when {
+                r == null -> message = "Could not connect. Check your internet."
+                r.optBoolean("pending") -> message = "Saved. Wait for your group to approve you, then sign in."
+                r.optBoolean("ok") -> onDone(Session(id, r.getJSONObject("session").getString("access_token"),
+                    r.optString("tenant_id").ifEmpty { r.getJSONObject("profile").getString("tenant_id") }))
+                else -> message = when (r.optString("reason").ifEmpty { r.optString("error") }) {
+                    "pending_approval" -> "Your PIN is correct, but your group has not approved you yet."
+                    "group_inactive" -> "Your group is suspended or deactivated. Contact the platform owner."
+                    "locked" -> "Too many wrong tries. Your account is locked."
+                    "invalid_code" -> "That code is wrong, expired or already used. If you have set up before, tap I already have a PIN."
+                    "setup_needed" -> "Tap 'First time or new phone' and set your PIN."
+                    "new_phone" -> "This phone is not approved. Tap 'First time or new phone' and use a recovery code."
+                    "pin_not_acceptable" -> "Choose a PIN that is harder to guess."
+                    else -> "Sign-in failed. Check your details, or use 'First time or new phone'."
+                }
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().drawBehind { scene() }) {
         Column(

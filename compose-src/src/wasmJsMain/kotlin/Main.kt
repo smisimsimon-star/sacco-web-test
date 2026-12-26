@@ -23,7 +23,12 @@ fun main() {
         var welcome by remember { mutableStateOf(true) }
         SaccoTheme {
             if (!ready) Text("Loading…")
-            else if (welcome) WelcomeScreens { welcome = false } else SignIn()
+            else if (welcome) WelcomeScreens { welcome = false }
+            else {
+                var session by remember { mutableStateOf<Session?>(null) }
+                val s = session
+                if (s == null) SignIn { session = it } else Home(s) { session = null }
+            }
         }
     }
 }
