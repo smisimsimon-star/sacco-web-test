@@ -74,7 +74,7 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
         note = ""
         scope.launch {
             note = withContext(Dispatchers.IO) {
-                runCatching(work).getOrElse { (it as? Refused)?.message ?: "No answer. Check the list before trying again." }
+                runCatching { work() }.getOrElse { (it as? Refused)?.message ?: "No answer. Check the list before trying again." }
             }
             busy = false
             attempt++
@@ -83,7 +83,7 @@ fun MembersPage(session: Session, onBack: () -> Unit) {
 
     Page {
         Text("Members", style = MaterialTheme.typography.headlineMedium)
-        if (note.isNotEmpty()) Glass(solid = true) {
+        if (note.isNotEmpty()) Glass {
             SelectionContainer { Text(note) }
             if ("Code: " in note) {
                 Copy("Copy Account ID", note.substringAfter("Account ID: ").substringBefore("\n"))
