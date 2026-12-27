@@ -1,3 +1,4 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 package app
 
 import kotlinx.serialization.json.*
@@ -74,8 +75,9 @@ class JSONArray(a: JsonArray) {
     override fun toString() = json.toString()
 }
 
-private fun jsFetch(url: String, method: String, auth: String, key: String, body: String?, done: (Int, String) -> Unit): Unit =
+private fun jsFetch(url: String, method: String, auth: String, key: String, body: String?, done: (Int, String) -> Unit): Unit {
     js("{ fetch(url, {method: method, headers: {apikey: key, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json'}, body: body === null ? undefined : body}).then(r => r.text().then(t => done(r.status, t))).catch(() => done(0, '')) }")
+}
 
 private suspend fun http(path: String, token: String?, body: String?): Pair<Int, String> = suspendCoroutine { c ->
     jsFetch(BASE_URL + path, if (body == null) "GET" else "POST", token ?: API_KEY, API_KEY, body) { s, t -> c.resume(s to t) }
@@ -143,15 +145,16 @@ class Calendar private constructor(private var ms: Long) {
 }
 
 // ---- pictures and files, through the browser ----
-private fun jsImageGet(url: String, token: String, key: String, done: (String) -> Unit): Unit = js("""{
+private fun jsImageGet(url: String, token: String, key: String, done: (String) -> Unit): Unit { js("""{
   fetch(url, {cache: 'no-store', headers: {apikey: key, Authorization: 'Bearer ' + token}})
     .then(r => r.ok ? r.blob() : null)
     .then(b => { if (!b) return done(''); const f = new FileReader(); f.onload = () => done(String(f.result).split(',')[1] || ''); f.readAsDataURL(b) })
     .catch(() => done(''))
 }""")
+}
 
 /** A real page button is used, because iPhone only opens the photo picker from a direct tap. */
-private fun jsImagePick(url: String, token: String, key: String, done: (Int, String) -> Unit): Unit = js("""{
+private fun jsImagePick(url: String, token: String, key: String, done: (Int, String) -> Unit): Unit { js("""{
   const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center';
   const card = document.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;padding:20px;width:80%;max-width:340px;font:17px system-ui;text-align:center';
   const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*'; input.style.cssText = 'width:100%;margin:12px 0;font-size:16px';
@@ -174,8 +177,9 @@ private fun jsImagePick(url: String, token: String, key: String, done: (Int, Str
     img.src = src;
   };
 }""")
+}
 
-private fun jsOfferFile(name: String, mime: String, data: String, done: (String) -> Unit): Unit = js("""{
+private fun jsOfferFile(name: String, mime: String, data: String, done: (String) -> Unit): Unit { js("""{
   const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)); const file = new File([bytes], name, {type: mime});
   const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center';
   const card = document.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;padding:20px;width:80%;max-width:340px;font:17px system-ui;text-align:center;word-break:break-word';
@@ -188,6 +192,7 @@ private fun jsOfferFile(name: String, mime: String, data: String, done: (String)
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); result = 'Saved. Look in your downloads.'; cancel.onclick() }
   };
 }""")
+}
 
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 private fun picture(data: String): ImageBitmap? = runCatching {

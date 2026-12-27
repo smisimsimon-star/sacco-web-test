@@ -9,6 +9,10 @@ kotlin {
         browser { commonWebpackConfig { outputFileName = "app.js" } }
         binaries.executable()
     }
+    js {
+        browser { commonWebpackConfig { outputFileName = "app.js" } }
+        binaries.executable()
+    }
     sourceSets {
         commonMain.dependencies {
             implementation("org.jetbrains.compose.runtime:runtime:1.12.1")

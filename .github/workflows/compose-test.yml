@@ -25,9 +25,12 @@ jobs:
           pyftsubset src/commonMain/composeResources/font/emoji.ttf --text-file=/tmp/chars.txt --output-file=/tmp/emoji.ttf
           mv /tmp/emoji.ttf src/commonMain/composeResources/font/emoji.ttf
           ls -l src/commonMain/composeResources/font/emoji.ttf
-          gradle wasmJsBrowserDistribution --no-daemon
+          gradle composeCompatibilityBrowserDistribution --no-daemon
       - name: Publish
         run: |
-          rm -rf compose && cp -r compose-src/build/dist/wasmJs/productionExecutable compose
+          out=$(dirname "$(find compose-src/build/dist -name app.js -ipath '*compat*' | head -1)")
+          test -f "$out/index.html"
+          rm -rf compose && cp -r "$out" compose
+          rm -f compose/*.map
           git config user.name github-actions && git config user.email actions@github.com
           git add compose && git commit -m "Compose web test build" && git push
