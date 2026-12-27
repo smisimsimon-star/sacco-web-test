@@ -21,7 +21,7 @@ jobs:
           curl -fsSL -o src/commonMain/composeResources/font/emoji.ttf https://github.com/googlefonts/noto-emoji/raw/v2.047/fonts/NotoColorEmoji.ttf
           # keep only the emoji the screens actually use (the full font is about 10 MB)
           pip install --quiet "fonttools==4.60.1"
-          python3 -c "import glob;t=''.join(open(f,encoding='utf-8').read() for f in glob.glob('src/**/*.kt',recursive=True));open('/tmp/chars.txt','w',encoding='utf-8').write(''.join(sorted({c for c in t if ord(c)>0x2000}))+chr(0xfe0f)+chr(0x200d))"
+          python3 ../.github/emoji_chars.py
           pyftsubset src/commonMain/composeResources/font/emoji.ttf --text-file=/tmp/chars.txt --output-file=/tmp/emoji.ttf
           mv /tmp/emoji.ttf src/commonMain/composeResources/font/emoji.ttf
           ls -l src/commonMain/composeResources/font/emoji.ttf
