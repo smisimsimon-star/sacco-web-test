@@ -108,6 +108,10 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         ShareOpeningPage(session) { screen = "home"; attempt++ }
         return
     }
+    if (screen in communityScreens) {
+        CommunityPage(session, screen) { screen = "home"; attempt++ }
+        return
+    }
     if (screen == "payouts") {
         PayoutsPage(session) { screen = "home"; attempt++ }
         return

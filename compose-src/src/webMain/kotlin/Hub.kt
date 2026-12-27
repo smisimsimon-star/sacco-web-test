@@ -63,7 +63,7 @@ class Access(private val role: String, private val permissions: Set<String>, pri
         go == "members" -> has("members.read_all") || has("members.register")
         go == "archive" -> has("members.manage") || has("audit.read")
         go == "s:period" -> rule("savings") || listed("savings", "closer_roles")
-        go == "a:schedule_meeting" || label == "Attendance" -> listed("meetings", "recorder_roles", "chief_admin", "secretary")
+        go == "a:schedule_meeting" -> listed("meetings", "recorder_roles", "chief_admin", "secretary")
         go == "s:picture" -> listed("image", "uploader_roles", "chief_admin")
         go == "s:waiting" -> role != "member"
         go == "s:offices" || go == "s:ready" || go == "s:controls" || go == "s:amendment" -> has("settings.manage")
@@ -71,8 +71,8 @@ class Access(private val role: String, private val permissions: Set<String>, pri
         go == "s:officemethod" -> rule("leadership")
         go in setOf("s:details", "s:pin", "s:notify") -> true
         go.startsWith("s:") -> rule(go.drop(2))
-        label == "Phone codes" || label == "Leaving members" -> has("members.manage")
-        label in setOf("Projects", "Shares", "Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
+        go == "phonecodes" -> has("members.manage") || has("recovery.approve")
+        label in setOf("Shares", "Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
         else -> true
     }
 }
@@ -107,7 +107,7 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83E\uDDEE", "Cash counts", "s:cash"),
         Tile("\uD83D\uDCD2", "Opening balances", "s:opening"),
         Tile("\u2705", "Payout approval", "s:payout_approval"),
-        Tile("\uD83C\uDFD7\uFE0F", "Projects"),
+        Tile("\uD83C\uDFD7\uFE0F", "Projects", "projects"),
         Tile("\uD83D\uDCC8", "Shares"),
         Tile("\uD83C\uDFE7", "Outside borrowing"),
         Tile("\uD83D\uDD01", "Subscriptions"),
@@ -117,8 +117,8 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83D\uDCDD", "Registration form", "s:membership"),
         Tile("\uD83D\uDD11", "Office powers", "s:offices"),
         Tile("\uD83E\uDE91", "Number of officials", "s:seats"),
-        Tile("\uD83D\uDCF1", "Phone codes"),
-        Tile("\uD83D\uDEAA", "Leaving members"),
+        Tile("\uD83D\uDCF1", "Phone codes", "phonecodes"),
+        Tile("\uD83D\uDEAA", "Leaving members", "leaving"),
         Tile("\uD83D\uDDC4\uFE0F", "Suspended and removed", "archive"),
     )
     "Governance" -> listOf(
@@ -128,8 +128,8 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83D\uDD18", "Features", "s:features"),
         Tile("\uD83D\uDCC6", "Call meeting", "a:schedule_meeting"),
         Tile("\uD83D\uDCCB", "Meeting rules", "s:meetings"),
-        Tile("\uD83D\uDE4B", "Attendance"),
-        Tile("\uD83D\uDDF3\uFE0F", "Polls and voting"),
+        Tile("\uD83D\uDE4B", "Attendance", "attendance"),
+        Tile("\uD83D\uDDF3\uFE0F", "Polls and voting", "polls"),
         Tile("\uD83D\uDCA1", "Suggest", "a:submit_suggestion"),
         Tile("\uD83C\uDFC6", "Elections", "s:leadership"),
         Tile("\uD83D\uDC64", "Choosing offices", "s:officemethod"),
@@ -143,8 +143,8 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
     )
     "Messages" -> listOf(
         Tile("\uD83D\uDCE4", "Send", "a:send_message"),
-        Tile("\uD83D\uDCE5", "Inbox"),
-        Tile("\uD83D\uDD14", "Notifications"),
+        Tile("\uD83D\uDCE5", "Inbox", "inbox"),
+        Tile("\uD83D\uDD14", "Notifications", "notifications"),
         Tile("\uD83D\uDCD0", "Message rules", "s:messages"),
     )
     else -> listOf(
