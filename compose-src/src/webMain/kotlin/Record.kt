@@ -52,6 +52,7 @@ fun RecordPayment(session: Session, options: JSONObject, onBack: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    val (easy, setEasy) = rememberEasy()
     // Kept until the details change, so retrying after a lost connection cannot save twice.
     var request by remember { mutableStateOf(UUID.randomUUID().toString()) }
     fun changed() {
@@ -104,6 +105,8 @@ fun RecordPayment(session: Session, options: JSONObject, onBack: () -> Unit) {
     ) {
         Text("Record a payment", style = MaterialTheme.typography.headlineMedium)
 
+        EasySwitch(easy, setEasy)
+
         Heading("Member", "The person who paid.")
         OutlinedButton(onClick = { picking = !picking }, modifier = Modifier.fillMaxWidth()) {
             Text(labels[member?.optString("id")] ?: "Choose member", Modifier.weight(1f))
@@ -143,7 +146,8 @@ fun RecordPayment(session: Session, options: JSONObject, onBack: () -> Unit) {
         TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
     }
 
-    if (asking) AlertDialog(
+    if (asking && easy) EasyConfirm(type, method, labels[member?.optString("id")].orEmpty(), value, { save() }) { asking = false }
+    if (asking && !easy) AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text("Save this payment?") },
         text = { Text("${money(value)} from ${labels[member?.optString("id")]} for ${types.firstOrNull { it.first == type }?.second}. A saved record cannot be edited.") },
