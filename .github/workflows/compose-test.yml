@@ -32,5 +32,14 @@ jobs:
           test -f "$out/index.html"
           rm -rf compose && cp -r "$out" compose
           rm -f compose/*.map
+          # tell open copies that a newer build exists
+          echo "$GITHUB_RUN_NUMBER" > compose/version.txt
+          sed -i "s/app\.js?v=[0-9]*/app.js?v=$GITHUB_RUN_NUMBER/" compose/index.html
+          cat > /tmp/update.html <<'EOF'
+          <script>(function(){var mine="__BUILD__",shown=false;function check(){if(shown)return;fetch("version.txt",{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){t=t.trim();if(shown||!/^[0-9]+$/.test(t)||Number(t)<=Number(mine))return;shown=true;var b=document.createElement("button");b.textContent="New version available. Tap to update";b.style.cssText="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:14px;border:0;border-radius:14px;background:#0a5a60;color:#fff;font:16px system-ui;z-index:2147483647";b.onclick=function(){location.replace(location.pathname+"?u="+t)};document.body.appendChild(b)}).catch(function(){})}check();setInterval(check,300000);document.addEventListener("visibilitychange",function(){if(!document.hidden)check()})})()</script>
+          EOF
+          sed -i "s/__BUILD__/$GITHUB_RUN_NUMBER/" /tmp/update.html
+          sed -i "s#</body>#$(sed 's/[&#\\]/\\&/g;s/^ *//' /tmp/update.html)</body>#" compose/index.html
+          grep -q "New version available" compose/index.html
           git config user.name github-actions && git config user.email actions@github.com
           git add compose && git commit -m "Compose web test build" && git push
