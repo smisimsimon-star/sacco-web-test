@@ -430,7 +430,7 @@ private fun Notices(s: Session, onBack: () -> Unit) {
     }
 }
 
-private class ShareData(val who: Who, val sum: JSONObject)
+private class HoldingData(val who: Who, val sum: JSONObject)
 
 @Composable
 private fun Shares(s: Session, onBack: () -> Unit) {
@@ -446,7 +446,7 @@ private fun Shares(s: Session, onBack: () -> Unit) {
     var request by remember { mutableStateOf(UUID.randomUUID().toString()) }
     fun changed() { request = UUID.randomUUID().toString() }
     Screen("Shares", "Members buy shares at the group's price. The Treasurer records each purchase, never their own.", onBack, {
-        ShareData(who(s), JSONObject(call(s, "share_summary", JSONObject().put("p_tenant", s.tenantId))))
+        HoldingData(who(s), JSONObject(call(s, "share_summary", JSONObject().put("p_tenant", s.tenantId))))
     }) { d, busy, act ->
         val o = d.sum.optJSONObject("options") ?: JSONObject()
         val on = o.optBoolean("on")
