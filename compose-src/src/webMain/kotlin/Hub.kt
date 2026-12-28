@@ -72,7 +72,7 @@ class Access(private val role: String, private val permissions: Set<String>, pri
         go in setOf("s:details", "s:pin", "s:notify") -> true
         go.startsWith("s:") -> rule(go.drop(2))
         go == "phonecodes" -> has("members.manage") || has("recovery.approve")
-        label in setOf("Shares", "Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
+        label in setOf("Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
         else -> true
     }
 }
@@ -108,7 +108,7 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83D\uDCD2", "Opening balances", "s:opening"),
         Tile("\u2705", "Payout approval", "s:payout_approval"),
         Tile("\uD83C\uDFD7\uFE0F", "Projects", "projects"),
-        Tile("\uD83D\uDCC8", "Shares"),
+        Tile("\uD83D\uDCC8", "Shares", "shares"),
         Tile("\uD83C\uDFE7", "Outside borrowing"),
         Tile("\uD83D\uDD01", "Subscriptions"),
     )

@@ -111,13 +111,14 @@ private fun Choices(options: List<Pair<String, String>>, picked: String, onPick:
     }
 }
 
-val communityScreens = setOf("attendance", "polls", "projects", "phonecodes", "leaving", "inbox", "notifications")
+val communityScreens = setOf("attendance", "polls", "projects", "phonecodes", "leaving", "inbox", "notifications", "shares")
 
 @Composable
 fun CommunityPage(s: Session, screen: String, onBack: () -> Unit) {
     when (screen) {
         "attendance" -> Meetings(s, onBack)
         "polls" -> Polls(s, onBack)
+        "shares" -> Shares(s, onBack)
         "projects" -> Projects(s, onBack)
         "phonecodes" -> PhoneCodes(s, onBack)
         "leaving" -> Leaving(s, onBack)
@@ -425,6 +426,80 @@ private fun Notices(s: Session, onBack: () -> Unit) {
                 if (n.s("body").isNotEmpty()) Text(n.s("body"))
                 Text(at(n.s("created_at")))
             }
+        }
+    }
+}
+
+private class ShareData(val who: Who, val sum: JSONObject)
+
+@Composable
+private fun Shares(s: Session, onBack: () -> Unit) {
+    var picked by remember { mutableStateOf("") }
+    var units by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("cash") }
+    var txn by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var low by remember { mutableStateOf("") }
+    var high by remember { mutableStateOf("") }
+    var setting by remember { mutableStateOf(false) }
+    // Kept until the details change, so retrying cannot save twice.
+    var request by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    fun changed() { request = UUID.randomUUID().toString() }
+    Screen("Shares", "Members buy shares at the group's price. The Treasurer records each purchase, never their own.", onBack, {
+        ShareData(who(s), JSONObject(call(s, "share_summary", JSONObject().put("p_tenant", s.tenantId))))
+    }) { d, busy, act ->
+        val o = d.sum.optJSONObject("options") ?: JSONObject()
+        val on = o.optBoolean("on")
+        val cost = o.optLong("price")
+        val all = d.sum.optJSONArray("members")?.list() ?: emptyList()
+        Glass {
+            Text(if (on) "Shares are on" else "Shares are off", style = MaterialTheme.typography.titleMedium)
+            if (cost > 0) Text("One share: ${money(cost)}. From ${o.optLong("min")} to ${o.optLong("max")} shares per meeting day.")
+        }
+        if (d.who.has("settings.manage")) {
+            Button(onClick = { setting = !setting }) { Text(if (setting) "Cancel" else "Share settings") }
+            if (setting) Glass {
+                Entry("Price of one share (UGX)", price) { price = it.filter(Char::isDigit).take(9) }
+                Entry("Fewest shares at once", low) { low = it.filter(Char::isDigit).take(4) }
+                Entry("Most shares per meeting day", high) { high = it.filter(Char::isDigit).take(4) }
+                val p = price.toLongOrNull() ?: 0L
+                val a = low.toLongOrNull() ?: 0L
+                val b = high.toLongOrNull() ?: 0L
+                Button(enabled = !busy && p > 0 && a > 0 && b >= a, onClick = {
+                    act("Sent. If your group needs approval, it starts after approval.") {
+                        call(s, "propose_options", JSONObject().put("p_tenant", s.tenantId).put("p_section", "shares")
+                            .put("p_options", JSONObject().put("on", true).put("price", p).put("min", a).put("max", b)))
+                        setting = false
+                    }
+                }) { Text("Save and switch on") }
+                if (on) Sure("Switch shares off", !busy) {
+                    act("Sent.") {
+                        call(s, "propose_options", JSONObject().put("p_tenant", s.tenantId).put("p_section", "shares")
+                            .put("p_options", JSONObject().put("on", false)))
+                        setting = false
+                    }
+                }
+            }
+        }
+        if (on && d.sum.optBoolean("can_record")) Glass {
+            Text("Record a purchase", style = MaterialTheme.typography.titleMedium)
+            Choices(all.filter { !it.optBoolean("mine") }.map { it.s("id") to "${it.s("name")} (${it.s("account")})" }, picked) { picked = it; changed() }
+            Entry("Number of shares", units) { units = it.filter(Char::isDigit).take(4); changed() }
+            Choices(listOf("cash" to "Cash", "mtn_momo" to "MTN mobile money", "airtel_money" to "Airtel money", "bank" to "Bank"), method) { method = it; changed() }
+            val mobile = method == "mtn_momo" || method == "airtel_money"
+            if (mobile) Entry("Transaction ID", txn) { txn = it.take(40); changed() }
+            val n = units.toLongOrNull() ?: 0L
+            if (n > 0) Text("Amount: ${money(n * cost)}")
+            Sure("Save purchase", !busy && picked.isNotEmpty() && n > 0 && (!mobile || txn.trim().length >= 4)) {
+                act("Purchase saved.") {
+                    call(s, "record_shares", JSONObject().put("p_tenant", s.tenantId).put("p_member", picked).put("p_units", n)
+                        .put("p_method", method).put("p_txn", if (mobile) txn.trim() else "").put("p_request", request))
+                    units = ""; txn = ""; changed()
+                }
+            }
+        }
+        all.forEach { m ->
+            Glass { Text("${m.s("name")}: ${m.optLong("units")} shares, ${money(m.optLong("value"))}") }
         }
     }
 }
