@@ -43,7 +43,7 @@ val categories = listOf(
  * What this person's office has been given. The server enforces the same rights;
  * this only keeps tools that are not theirs out of sight.
  */
-class Access(private val role: String, private val permissions: Set<String>, private val law: JSONObject) {
+class Access(val role: String, private val permissions: Set<String>, private val law: JSONObject) {
     fun has(permission: String) = permission in permissions
 
     val official get() = role != "member"

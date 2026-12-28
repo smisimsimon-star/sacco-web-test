@@ -99,6 +99,7 @@ suspend fun read(s: Session, path: String): JSONArray {
     val (status, t) = http("/rest/v1/$path", s.token, null); check(status == 200); return JSONArray(t)
 }
 suspend fun memberHome(s: Session): JSONObject = JSONObject(rpc(s, "member_home", JSONObject().put("p_tenant", s.tenantId)))
+suspend fun groupMoney(s: Session): JSONObject = JSONObject(rpc(s, "group_money", JSONObject().put("p_tenant", s.tenantId)))
 suspend fun registerMember(s: Session, id: String, me: String, name: String, phone: String, role: String) {
     post(s, "memberships", JSONObject().put("id", id).put("tenant_id", s.tenantId).put("full_name", name).put("phone", phone)
         .put("role_id", role).put("status", "invited").put("created_by", me))

@@ -174,6 +174,7 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         val d = data
         if (category.isNotEmpty()) {
             Text(category, style = MaterialTheme.typography.headlineMedium)
+            if (category == "Money" && access.has("ledger.read_all")) GroupMoney(session, attempt)
             TileGrid(tiles(category, current?.optBoolean("allowed") == true, access), pick)
             TextButton(onClick = { category = "" }) { Text("Back") }
         } else {
@@ -200,6 +201,7 @@ fun Home(session: Session, onSignOut: () -> Unit) {
             } else {
                 CircularProgressIndicator()
             }
+            if (d != null) MyWork(access, current?.optBoolean("allowed") == true, pick)
             val shown = categories.filter { tiles(it.label, false, access).isNotEmpty() && (access.official || it.label != "Governance") }
             TileGrid(shown + Tile("\u2B50", "Our leaders", "leaders"), pick)
         }
