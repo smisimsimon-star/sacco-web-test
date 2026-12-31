@@ -1,4 +1,4 @@
-package app.sacco.platform
+package app
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
