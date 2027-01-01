@@ -72,7 +72,7 @@ class Access(val role: String, private val permissions: Set<String>, private val
         go in setOf("s:details", "s:pin", "s:notify") -> true
         go.startsWith("s:") -> rule(go.drop(2))
         go == "phonecodes" -> has("members.manage") || has("recovery.approve")
-        label in setOf("Outside borrowing", "Subscriptions", "Close group") -> has("settings.manage")
+        go in setOf("borrowing", "subscriptions", "closing", "settlement") -> official
         else -> true
     }
 }
@@ -109,8 +109,8 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\u2705", "Payout approval", "s:payout_approval"),
         Tile("\uD83C\uDFD7\uFE0F", "Projects", "projects"),
         Tile("\uD83D\uDCC8", "Shares", "shares"),
-        Tile("\uD83C\uDFE7", "Outside borrowing"),
-        Tile("\uD83D\uDD01", "Subscriptions"),
+        Tile("\uD83C\uDFE7", "Outside borrowing", "borrowing"),
+        Tile("\uD83D\uDD01", "Subscriptions", "subscriptions"),
     )
     "Members" -> listOf(
         Tile("\uD83D\uDC65", "Register and list", "members"),
@@ -119,6 +119,7 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83E\uDE91", "Number of officials", "s:seats"),
         Tile("\uD83D\uDCF1", "Phone codes", "phonecodes"),
         Tile("\uD83D\uDEAA", "Leaving members", "leaving"),
+        Tile("\uD83E\uDDFE", "Exit settlement", "settlement"),
         Tile("\uD83D\uDDC4\uFE0F", "Suspended and removed", "archive"),
     )
     "Governance" -> listOf(
@@ -139,7 +140,7 @@ private fun allTiles(category: String, canRecord: Boolean): List<Tile> = when (c
         Tile("\uD83D\uDD04", "Changing rules", "s:amendment"),
         Tile("\uD83E\uDDED", "Mode", "s:modes"),
         Tile("\uD83D\uDCDC", "Written rules", "s:custom"),
-        Tile("\uD83D\uDD12", "Close group"),
+        Tile("\uD83D\uDD12", "Close group", "closing"),
     )
     "Messages" -> listOf(
         Tile("\uD83D\uDCE4", "Send", "a:send_message"),
