@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 val extraScreens = setOf("borrowing", "subscriptions", "closing", "settlement")
 
-private class Act(val label: String, val rpc: String, val body: JSONObject)
+private class Ask(val label: String, val rpc: String, val body: JSONObject)
 
 private fun JSONArray.list() = (0 until length()).map { getJSONObject(it) }
 
@@ -37,10 +37,10 @@ private fun day(o: JSONObject, key: String) = if (o.isNull(key)) "" else o.optSt
 
 /** Loads the screen, asks "are you sure" before every action, and shows the server's answer. */
 @Composable
-private fun <T> Screen(session: Session, title: String, onBack: () -> Unit, load: suspend () -> T, content: @Composable (T, (Act) -> Unit) -> Unit) {
+private fun <T> Screen(session: Session, title: String, onBack: () -> Unit, load: suspend () -> T, content: @Composable (T, (Ask) -> Unit) -> Unit) {
     var data by remember { mutableStateOf<T?>(null) }
     var note by remember { mutableStateOf("") }
-    var asking by remember { mutableStateOf<Act?>(null) }
+    var asking by remember { mutableStateOf<Ask?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -89,11 +89,11 @@ private fun Field(value: String, label: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SwitchOn(session: Session, access: Access, rpc: String, what: String, act: (Act) -> Unit) {
+private fun SwitchOn(session: Session, access: Access, rpc: String, what: String, act: (Ask) -> Unit) {
     Glass {
         Text("$what is switched off for this group.")
         if (access.has("settings.manage")) Button(onClick = {
-            act(Act("Propose switching $what on", rpc, JSONObject().put("p_tenant", session.tenantId).put("p_options", JSONObject().put("on", true))))
+            act(Ask("Propose switching $what on", rpc, JSONObject().put("p_tenant", session.tenantId).put("p_options", JSONObject().put("on", true))))
         }) { Text("Switch on") }
         Text("Switching on is a rule change and follows your group's approval rules.")
     }
@@ -136,7 +136,7 @@ private fun BorrowingPage(session: Session, access: Access, onBack: () -> Unit) 
                 Text("Due " + day(l, "due"))
                 if (d.recorder) {
                     Button(enabled = pay.toLongOrNull() != null, onClick = {
-                        act(Act("Record repayment of " + money(pay.toLong()) + " by " + method.replace('_', ' '), "record_outside_repayment",
+                        act(Ask("Record repayment of " + money(pay.toLong()) + " by " + method.replace('_', ' '), "record_outside_repayment",
                             JSONObject().put("p_loan", l.getString("id")).put("p_amount", pay.toLong()).put("p_method", method).put("p_txn", txn.trim())))
                     }) { Text("Record repayment") }
                 }
@@ -152,7 +152,7 @@ private fun BorrowingPage(session: Session, access: Access, onBack: () -> Unit) 
             Methods(listOf("cash", "bank", "mtn_momo", "airtel_money"), method) { method = it }
             Field(txn, "Transaction ID (if any)") { txn = it }
             Button(enabled = lender.isNotBlank() && amount.toLongOrNull() != null && due.isNotBlank(), onClick = {
-                act(Act("Record borrowing " + money(amount.toLong()) + " from " + lender.trim(), "record_outside_borrowing",
+                act(Ask("Record borrowing " + money(amount.toLong()) + " from " + lender.trim(), "record_outside_borrowing",
                     JSONObject().put("p_tenant", session.tenantId).put("p_lender", lender.trim()).put("p_amount", amount.toLong())
                         .put("p_interest", interest.toLongOrNull() ?: 0L).put("p_due", due.trim()).put("p_method", method).put("p_txn", txn.trim())))
             }) { Text("Record borrowing") }
@@ -165,7 +165,7 @@ private fun BorrowingPage(session: Session, access: Access, onBack: () -> Unit) 
                 Text((if (e.optString("kind") == "loan") "Borrowed from " + day(e, "lender") else "Repayment") + ": " + money(e.optLong("amount")))
                 Text("Status: " + e.optString("status").replace('_', ' '))
                 if (d.recorder && e.optString("status") == "approved") TextButton(enabled = reason.trim().length >= 3, onClick = {
-                    act(Act("Ask to reverse " + money(e.optLong("amount")), "request_outside_reversal",
+                    act(Ask("Ask to reverse " + money(e.optLong("amount")), "request_outside_reversal",
                         JSONObject().put("p_id", e.getString("id")).put("p_reason", reason.trim())))
                 }) { Text("Reverse") }
             }
@@ -213,16 +213,16 @@ private fun ClosingPage(session: Session, access: Access, onBack: () -> Unit) {
             }
             if (state == "voting") Text("Members vote from Approvals.")
             if (chair && state == "passed") Button(enabled = blockers == null || blockers.length() == 0, onClick = {
-                act(Act("Close the group for good. It becomes read only", "close_group", JSONObject().put("p_closure", c.getString("id"))))
+                act(Ask("Close the group for good. It becomes read only", "close_group", JSONObject().put("p_closure", c.getString("id"))))
             }) { Text("Close the group") }
             if (chair && (state == "voting" || state == "passed")) TextButton(onClick = {
-                act(Act("Cancel this proposal", "cancel_group_closure", JSONObject().put("p_closure", c.getString("id"))))
+                act(Ask("Cancel this proposal", "cancel_group_closure", JSONObject().put("p_closure", c.getString("id"))))
             }) { Text("Cancel proposal") }
         }
         if (chair && d.on && state != "voting" && state != "passed" && state != "closed") Glass {
             Field(reason, "Why close the group?") { reason = it }
             Button(enabled = reason.trim().length >= 3, onClick = {
-                act(Act("Ask all members to vote on closing", "propose_group_closure", JSONObject().put("p_tenant", session.tenantId).put("p_reason", reason.trim())))
+                act(Ask("Ask all members to vote on closing", "propose_group_closure", JSONObject().put("p_tenant", session.tenantId).put("p_reason", reason.trim())))
             }) { Text("Propose closing") }
         }
     }
@@ -254,7 +254,7 @@ private fun SettlementPage(session: Session, access: Access, onBack: () -> Unit)
             Glass {
                 Text(m.getString("full_name"))
                 if (d.preparer && d.on) Button(onClick = {
-                    act(Act("Prepare the settlement for " + m.getString("full_name"), "prepare_exit_settlement", JSONObject().put("p_membership", m.getString("id"))))
+                    act(Ask("Prepare the settlement for " + m.getString("full_name"), "prepare_exit_settlement", JSONObject().put("p_membership", m.getString("id"))))
                 }) { Text("Prepare") }
             }
         }
@@ -268,7 +268,7 @@ private fun SettlementPage(session: Session, access: Access, onBack: () -> Unit)
                 Text("Savings " + money(e.optLong("savings")) + ", loans " + money(e.optLong("loans")) + ", fines " + money(e.optLong("fines")) + ", fee " + money(e.optLong("fee")))
                 Text("Status: " + e.optString("status"))
                 if (d.preparer && e.optString("status") == "approved") Button(onClick = {
-                    act(Act("Record " + money(e.optLong("net")) + " paid to " + who + " by " + method, "pay_exit_settlement",
+                    act(Ask("Record " + money(e.optLong("net")) + " paid to " + who + " by " + method, "pay_exit_settlement",
                         JSONObject().put("p_id", e.getString("id")).put("p_method", method)))
                 }) { Text("Record payment") }
             }
