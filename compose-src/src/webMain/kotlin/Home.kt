@@ -112,6 +112,10 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         CommunityPage(session, screen) { screen = "home"; attempt++ }
         return
     }
+    if (screen in extraScreens) {
+        ExtraPage(session, screen, access) { screen = "home"; attempt++ }
+        return
+    }
     if (screen == "payouts") {
         PayoutsPage(session) { screen = "home"; attempt++ }
         return
@@ -174,6 +178,7 @@ fun Home(session: Session, onSignOut: () -> Unit) {
         val d = data
         if (category.isNotEmpty()) {
             Text(category, style = MaterialTheme.typography.headlineMedium)
+            if (category == "Settings") ToolSearch(access, current?.optBoolean("allowed") == true, pick)
             if (category == "Money" && access.has("ledger.read_all")) GroupMoney(session, attempt)
             TileGrid(tiles(category, current?.optBoolean("allowed") == true, access), pick)
             TextButton(onClick = { category = "" }) { Text("Back") }
