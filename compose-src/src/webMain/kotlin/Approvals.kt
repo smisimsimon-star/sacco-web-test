@@ -46,6 +46,9 @@ private fun heading(kind: String) = when (kind) {
     "cash_count" -> "Cash count"
     "member" -> "New member"
     "account_code" -> "Account code"
+    "borrowing" -> "Outside borrowing"
+    "exit_settlement" -> "Member exit settlement"
+    "group_closure" -> "Closing the group"
     "handover" -> "Leadership handover"
     else -> "Approval"
 }
@@ -79,6 +82,9 @@ private fun choices(w: Waiting): List<Choice> {
             Choice("Confirm", "decide_handover", b("p_id").put("p_action", "confirm")),
             Choice("Cancel handover", "decide_handover", b("p_id").put("p_action", "cancel")),
         )
+        "borrowing" -> pair("decide_outside_borrowing", "p_id", "p_approve")
+        "exit_settlement" -> pair("decide_exit_settlement", "p_id", "p_approve")
+        "group_closure" -> pair("vote_group_closure", "p_closure", "p_yes", "Vote yes", "Vote no")
         else -> emptyList()
     }
 }
@@ -175,6 +181,27 @@ private suspend fun details(s: Session, kind: String, id: String, title: String)
                 add("New holder", who(it.getString("new_holder")))
                 add("Note", it.text("note"))
             }
+            "borrowing" -> one("outside_borrowing").let {
+                add("Lender", it.text("lender"))
+                add("Amount", money(it.getLong("amount")))
+                add("Interest", money(it.optLong("interest")))
+                add("Due", it.text("due_date"))
+                add("Method", it.text("method").replace('_', ' '))
+                add("Recorded by", who(it.getString("recorded_by")))
+                add("Reversal reason", it.text("reversal_reason"))
+            }
+            "exit_settlement" -> one("exit_settlements").let {
+                add("Member", who(it.getString("membership_id")))
+                for ((label, key) in listOf("Savings" to "savings", "Interest" to "interest", "Shares" to "shares",
+                    "Exit fee" to "fee", "Fines" to "fines", "Loans" to "loans", "To be paid" to "net", "Still owed" to "still_owed")
+                ) add(label, money(it.getLong(key)))
+                add("Prepared by", who(it.getString("prepared_by")))
+            }
+            "group_closure" -> one("group_closures").let {
+                add("Reason", it.text("reason"))
+                add("Votes needed", when (it.text("required")) { "all" -> "all members"; "two_thirds" -> "two thirds of members"; else -> "more than half of members" })
+                add("Proposed by", who(it.getString("proposed_by")))
+            }
             else -> error("unknown")
         }
     }.isSuccess
@@ -248,6 +275,8 @@ fun ApprovalsPage(session: Session, onBack: () -> Unit) {
                             { reply ->
                                 when (reply.trim().trim('"')) {
                                     "waiting", "requested" -> "Saved. It still needs more approvals."
+                                    "voting" -> "Vote saved. Voting is still open."
+                                    "passed" -> "Vote saved. The group has voted to close."
                                     "waiting_for_platform_owner" -> "Saved. The platform owner makes the final change."
                                     else -> "Done: ${c.label.lowercase()}."
                                 }
